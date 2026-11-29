@@ -603,6 +603,7 @@ if ($format === 'html') {
     <html lang="en">
     <head>
       <meta charset="utf-8">
+      <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg">
       <title>Sales Report · <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?> · DK Cafe</title>
       <style>
         body { font-family: system-ui, -apple-system, sans-serif; margin: 30px; color: #2c1a0e; background: #faf6f0; }

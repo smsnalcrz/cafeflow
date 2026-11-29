@@ -6,6 +6,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#162318">
+  <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg?v=<?= $ver('assets/images/favicon.svg') ?>">
   <script>
     (function() {
       try {
