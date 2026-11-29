@@ -1,13 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "mkdir -p _api_src && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done",
+  "buildCommand": "mkdir -p _api_src public && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done && cp -r assets uploads public/",
+  "outputDirectory": "public",
   "functions": {
     "api/router.php": {
       "runtime": "vercel-php@0.7.3",
       "maxDuration": 30,
       "memory": 512,
       "includeFiles": "{index.php,login.php,logout.php,core/**,views/**,_api_src/**}",
-      "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**,core/excel_generator.py}"
+      "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**,core/excel_generator.py,public/**}"
     }
   },
   "routes": [
