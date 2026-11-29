@@ -1,17 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "mkdir -p _api_src && mv api/*.php _api_src/ && cp core/vercel_router.php api/router.php",
   "functions": {
-    "api/*.php": {
+    "api/router.php": {
       "runtime": "vercel-php@0.7.3",
       "maxDuration": 30,
       "memory": 512,
-      "includeFiles": "{index.php,login.php,logout.php,core/**,views/**}",
+      "includeFiles": "{index.php,login.php,logout.php,core/**,views/**,_api_src/**}",
       "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**,core/excel_generator.py}"
     }
   },
   "routes": [
     {
-      "src": "^/(core|database|tools|docs|views|cloudflare_deploy|ref_materials|To%20Do|To Do)/.*",
+      "src": "^/(core|database|tools|docs|views|_api_src|cloudflare_deploy|ref_materials|To%20Do|To Do)/.*",
       "status": 403,
       "dest": "/403"
     },
@@ -36,19 +37,19 @@
     },
     {
       "src": "^/api/([A-Za-z0-9_\\-]+\\.php)$",
-      "dest": "/api/$1"
+      "dest": "/api/router.php?__cf_target=api/$1"
     },
     {
       "src": "^/login\\.php$",
-      "dest": "/api/_page_login.php"
+      "dest": "/api/router.php?__cf_target=login.php"
     },
     {
       "src": "^/logout\\.php$",
-      "dest": "/api/_page_logout.php"
+      "dest": "/api/router.php?__cf_target=logout.php"
     },
     {
       "src": "^/(index\\.php)?$",
-      "dest": "/api/_page_index.php"
+      "dest": "/api/router.php?__cf_target=index.php"
     }
   ]
 }
