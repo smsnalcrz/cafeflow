@@ -44,6 +44,7 @@
         <button type="button" class="acc-filter-tab" data-filter="manager">Managers</button>
         <button type="button" class="acc-filter-tab" data-filter="active">Active</button>
         <button type="button" class="acc-filter-tab" data-filter="pending">Pending Approval</button>
+        <button type="button" class="acc-filter-tab" data-filter="inactive">Inactive</button>
       </div>
 
       <div class="modal-body">
@@ -116,17 +117,17 @@
             <label><span id="accPassLabel">Password *</span>
               <div class="pass-input-wrap">
                 <input type="password" id="accPassword" minlength="6" placeholder="Min. 6 characters">
-                <button type="button" class="btn-toggle-pass" data-target="accPassword" tabindex="-1">👁️</button>
+                <button type="button" class="btn-toggle-pass" data-target="accPassword" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </label>
             <label><span id="accPassConfirmLabel">Confirm Password *</span>
               <div class="pass-input-wrap">
                 <input type="password" id="accConfirmPassword" minlength="6" placeholder="Repeat password">
-                <button type="button" class="btn-toggle-pass" data-target="accConfirmPassword" tabindex="-1">👁️</button>
+                <button type="button" class="btn-toggle-pass" data-target="accConfirmPassword" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </label>
           </div>
-          <small class="auth-hint" id="accPassHint" hidden style="margin-top: 4px; display: block; color: var(--muted); font-size: 12px;">Leave password blank if you do not wish to change it.</small>
+          <small class="auth-hint" id="accPassHint" hidden style="margin-top: 6px; color: var(--muted); font-size: 12px;">Leave password blank if you do not wish to change it.</small>
         </div>
 
         <p class="form-error" id="accountSheetError" hidden></p>
@@ -142,9 +143,9 @@
       <form class="sheet-card" id="resetPassForm" autocomplete="off" novalidate>
         <div class="sheet-head">
           <h3>Reset Account Password</h3>
-          <button type="button" class="btn-close-sheet" id="resetPassCloseIcon" title="Close sheet">✕</button>
+          <button type="button" class="btn-close-sheet" id="resetPassCloseIcon" title="Close sheet" aria-label="Close sheet">✕</button>
         </div>
-        <p class="muted" style="margin: 0; font-size: 13px;">Resetting password for: <strong id="resetTargetUsername" style="color: var(--espresso);">--</strong></p>
+        <p class="muted" style="margin: 0; font-size: 13px;">Resetting password for: <strong id="resetTargetUsername" style="color: var(--ink);">--</strong></p>
         <input type="hidden" id="resetUserId" value="">
         <input type="hidden" id="resetCsrfToken" value="<?= htmlspecialchars($csrfToken) ?>">
 
@@ -152,13 +153,13 @@
           <label>New Password *
             <div class="pass-input-wrap">
               <input type="password" id="resetNewPass" minlength="6" placeholder="Min. 6 characters" required>
-              <button type="button" class="btn-toggle-pass" data-target="resetNewPass" tabindex="-1">👁️</button>
+              <button type="button" class="btn-toggle-pass" data-target="resetNewPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
             </div>
           </label>
           <label>Confirm Password *
             <div class="pass-input-wrap">
               <input type="password" id="resetConfirmPass" minlength="6" placeholder="Repeat password" required>
-              <button type="button" class="btn-toggle-pass" data-target="resetConfirmPass" tabindex="-1">👁️</button>
+              <button type="button" class="btn-toggle-pass" data-target="resetConfirmPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
             </div>
           </label>
         </div>
@@ -176,11 +177,11 @@
       <form class="sheet-card" id="reset2faForm" autocomplete="off" novalidate>
         <div class="sheet-head">
           <h3 style="color: var(--amber);">Reset Employee 2FA</h3>
-          <button type="button" class="btn-close-sheet" id="reset2faCloseIcon" title="Close sheet">✕</button>
+          <button type="button" class="btn-close-sheet" id="reset2faCloseIcon" title="Close sheet" aria-label="Close sheet">✕</button>
         </div>
-        <p class="muted" style="margin: 0; font-size: 13px;">Resetting 2FA for: <strong id="reset2faTargetUsername" style="color: var(--espresso);">--</strong> (<span id="reset2faTargetFullName">--</span>)</p>
-        <div style="background: var(--amber-light); border: 1px solid rgba(232,98,58,0.3); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12.5px; color: var(--espresso); line-height: 1.45;">
-          ⚠️ <strong>Security Action:</strong> This will erase the employee's existing Google Authenticator secret and recovery codes. The employee will be required to re-enroll with Google Authenticator upon their next login.
+        <p class="muted" style="margin: 0; font-size: 13px;">Resetting 2FA for: <strong id="reset2faTargetUsername" style="color: var(--ink);">--</strong> (<span id="reset2faTargetFullName">--</span>)</p>
+        <div class="acc-warning-callout">
+          <strong>Security Action:</strong> This will erase the employee's existing Google Authenticator secret and recovery codes. The employee will be required to re-enroll with Google Authenticator upon their next login.
         </div>
         <input type="hidden" id="reset2faUserId" value="">
         <input type="hidden" id="reset2faCsrfToken" value="<?= htmlspecialchars($csrfToken) ?>">
@@ -188,7 +189,7 @@
         <label style="display: block;">Confirm Manager Password *
           <div class="pass-input-wrap">
             <input type="password" id="reset2faManagerPass" placeholder="Enter your manager password" required>
-            <button type="button" class="btn-toggle-pass" data-target="reset2faManagerPass" tabindex="-1">👁️</button>
+            <button type="button" class="btn-toggle-pass" data-target="reset2faManagerPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
           </div>
         </label>
 

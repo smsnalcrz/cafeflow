@@ -1,0 +1,21 @@
+CafeFlow POS — Initial 1-Year Historical Mock Sales Dataset & Generator Script
+Release Date: November 22, 2026 | Environment: PHP 8.2 / MariaDB / Apache (XAMPP) | Commits: ca3de68 | Status: Committed in Source Control
+
+================================================================================
+1. EXECUTIVE SUMMARY OF IMPLEMENTED ENHANCEMENTS
+================================================================================
+This release introduced the standalone 1-year historical mock transaction dataset SQL seed and its companion PHP generator script to populate realistic multi-month cafe sales history for reporting and forecasting evaluation.
+
+• 1-Year Mock Sales Seed & CLI Generator (commit ca3de68):
+  - Created `tools/generate_1_year_mock_sql.php` (947 lines) to deterministically synthesize a full-year calendar of coffee, non-coffee, and snack POS transactions (`database/cafeflow_mock_data_1_year.sql`, 4,874 lines).
+  - Provided pre-built SQL `INSERT` batches covering transactions and itemized line items marked for historical analytical baselines.
+
+================================================================================
+2. DETAILED FILE-BY-FILE CODE CHANGES (SOURCE CONTROL)
+================================================================================
+
+1. database/cafeflow_mock_data_1_year.sql (+4,874 lines):
+   - Added initial 1-year SQL dump containing historical mock orders and item breakdown records.
+
+2. tools/generate_1_year_mock_sql.php (+947 lines):
+   - Added PHP CLI script to generate multi-month sales distribution SQL seeds across cafe menu items, order sizes, and payment channels.

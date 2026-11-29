@@ -53,22 +53,28 @@ function runReportApi(string $queryString): array {
     file_put_contents($tmp, "<?php\n" . $code);
     $out = (string) shell_exec('php ' . escapeshellarg($tmp) . ' 2>&1');
     @unlink($tmp);
-    return json_decode($out, true) ?: ['raw' => $out];
+    $pos = strpos($out, '{');
+    $decoded = ($pos !== false) ? json_decode(substr($out, $pos), true) : json_decode($out, true);
+    return is_array($decoded) ? $decoded : ['raw' => $out];
 }
 
 $defaultRep = runReportApi('range=year&year=2026');
-reportTest("Default report returns summary with mock & real splits", 
-    isset($defaultRep['summary']['real_orders'], $defaultRep['summary']['mock_orders'], $defaultRep['summary']['real_total'], $defaultRep['summary']['mock_total']));
-reportTest("Default report strictly isolates live data (include_mock is false by default)", 
-    isset($defaultRep['summary']['include_mock']) && $defaultRep['summary']['include_mock'] === false);
+reportTest("Default report returns unified summary with all orders and totals",
+    isset($defaultRep['summary']['real_orders'], $defaultRep['summary']['mock_orders'], $defaultRep['summary']['real_total'], $defaultRep['summary']['mock_total'], $defaultRep['summary']['orders'], $defaultRep['summary']['total']));
+reportTest("Default report includes unified dataset without live-only filtering (include_mock is true)",
+    isset($defaultRep['summary']['include_mock']) && $defaultRep['summary']['include_mock'] === true);
 
-$mockRep = runReportApi('range=year&year=2026&include_mock=1');
-reportTest("include_mock=1 sets include_mock flag to true", 
-    isset($mockRep['summary']['include_mock']) && $mockRep['summary']['include_mock'] === true);
-reportTest("Default report strictly matches real_total", 
-    isset($defaultRep['summary']['total'], $defaultRep['summary']['real_total']) && (float)$defaultRep['summary']['total'] === (float)$defaultRep['summary']['real_total']);
-reportTest("Default report strictly matches real_orders", 
-    isset($defaultRep['summary']['orders'], $defaultRep['summary']['real_orders']) && (int)$defaultRep['summary']['orders'] === (int)$defaultRep['summary']['real_orders']);
+$explicitZeroRep = runReportApi('range=year&year=2026&include_mock=0');
+reportTest("include_mock=0 parameter does not segregate or hide records",
+    isset($explicitZeroRep['summary']['include_mock'], $explicitZeroRep['summary']['orders'])
+    && $explicitZeroRep['summary']['include_mock'] === true
+    && (int)$explicitZeroRep['summary']['orders'] === (int)$defaultRep['summary']['orders']);
+reportTest("Default report total matches unified real_total + mock_total",
+    isset($defaultRep['summary']['total'], $defaultRep['summary']['real_total'], $defaultRep['summary']['mock_total'])
+    && abs((float)$defaultRep['summary']['total'] - ((float)$defaultRep['summary']['real_total'] + (float)$defaultRep['summary']['mock_total'])) < 0.01);
+reportTest("Default report orders matches unified real_orders + mock_orders",
+    isset($defaultRep['summary']['orders'], $defaultRep['summary']['real_orders'], $defaultRep['summary']['mock_orders'])
+    && (int)$defaultRep['summary']['orders'] === ((int)$defaultRep['summary']['real_orders'] + (int)$defaultRep['summary']['mock_orders']));
 
 // -----------------------------------------------------------------------------
 // 2. BUG-2: Legacy Excel Fallback File Existence & Functionality

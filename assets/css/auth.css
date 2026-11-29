@@ -285,7 +285,8 @@
 }
 
 #accountsModal .table td:nth-child(6),
-#accountsModal .table td:nth-child(7) {
+#accountsModal .table td:nth-child(7),
+#accountsModal .table td:nth-child(8) {
   white-space: nowrap;
 }
 
@@ -294,7 +295,7 @@
   grid-template-columns: repeat(5, 1fr);
   gap: 12px;
   padding: 16px 20px;
-  background: var(--cream);
+  background: var(--surface-sub, var(--cream));
   border-bottom: 1.5px solid var(--line);
 }
 .account-stat-card {
@@ -303,9 +304,9 @@
   align-items: flex-start;
   padding: 12px 14px;
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--surface-card, #ffffff);
   border: 1px solid var(--line);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  box-shadow: var(--shadow-xs, 0 1px 3px rgba(0,0,0,0.04));
 }
 .account-stat-card .stat-num {
   font-size: 24px;
@@ -386,9 +387,9 @@
 }
 .role-badge.manager,
 .role-badge.role-manager {
-  background: #ebf8ff;
+  background: rgba(59, 130, 246, 0.12);
   color: #2b6cb0;
-  border: 1px solid #bee3f8;
+  border: 1px solid rgba(59, 130, 246, 0.28);
   flex: 0 0 auto !important;
 }
 
@@ -408,14 +409,40 @@
   color: var(--green);
 }
 .status-badge.inactive {
-  background: #f7fafc;
-  color: #718096;
-  border: 1px solid #e2e8f0;
+  background: var(--surface-sub, #f7fafc);
+  color: var(--muted);
+  border: 1px solid var(--line);
 }
 .status-badge.pending {
-  background: #fffaf0;
-  color: #dd6b20;
-  border: 1px solid #feebc8;
+  background: var(--amber-light);
+  color: var(--amber);
+  border: 1px solid rgba(217, 130, 43, 0.3);
+}
+.twofa-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.twofa-badge.enabled {
+  background: var(--green-light);
+  color: var(--green);
+  border: 1px solid rgba(46, 125, 91, 0.3);
+}
+.twofa-badge.re-enroll {
+  background: var(--amber-light);
+  color: var(--amber);
+  border: 1px solid rgba(217, 130, 43, 0.35);
+}
+.twofa-badge.disabled {
+  background: var(--surface-sub, var(--cream));
+  color: var(--muted);
+  border: 1px solid var(--line);
+  opacity: 0.85;
 }
 .status-dot {
   width: 6px;
@@ -430,7 +457,7 @@
   font-size: 12px;
   font-weight: 700;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--surface-card, #ffffff);
   color: var(--ink);
   cursor: pointer;
   transition: all var(--dur-fast);
@@ -439,6 +466,10 @@
   background: var(--cream);
   border-color: var(--caramel);
   color: var(--caramel);
+}
+.acc-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .acc-act-btn.btn-deactivate {
   color: var(--red);
@@ -522,8 +553,9 @@
   gap: 15px !important;
   border-radius: 20px !important;
   border: 1.5px solid var(--line) !important;
-  box-shadow: 0 20px 50px -10px rgba(22, 35, 24, 0.28), 0 10px 20px -5px rgba(22, 35, 24, 0.1) !important;
-  background: #ffffff !important;
+  box-shadow: var(--shadow-xl) !important;
+  background: var(--surface-raised, #ffffff) !important;
+  color: var(--ink) !important;
   margin: auto !important;
 }
 
@@ -537,7 +569,7 @@
 #accountSheet .sheet-card::-webkit-scrollbar-thumb,
 #resetPassSheet .sheet-card::-webkit-scrollbar-thumb,
 #reset2faSheet .sheet-card::-webkit-scrollbar-thumb {
-  background: rgba(22, 35, 24, 0.15) !important;
+  background: var(--line) !important;
   border-radius: 4px !important;
 }
 
@@ -558,9 +590,19 @@
   margin: 0 !important;
   font-size: 20px !important;
   font-weight: 800 !important;
-  color: var(--espresso) !important;
+  color: var(--ink) !important;
   letter-spacing: -0.3px !important;
   line-height: 1.2 !important;
+}
+
+.acc-warning-callout {
+  background: var(--amber-light);
+  border: 1px solid rgba(217, 130, 43, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.45;
 }
 
 .btn-close-sheet {
@@ -579,8 +621,8 @@
 }
 
 .btn-close-sheet:hover {
-  background: rgba(22, 35, 24, 0.08) !important;
-  color: var(--espresso) !important;
+  background: var(--caramel-soft) !important;
+  color: var(--ink) !important;
 }
 
 #accountSheet .sheet-card label,
@@ -625,24 +667,24 @@
 #reset2faSheet .sheet-card input:focus {
   outline: none !important;
   border-color: var(--caramel) !important;
-  background: #ffffff !important;
-  box-shadow: 0 0 0 3px rgba(232, 98, 58, 0.16) !important;
+  background: var(--surface-raised, #ffffff) !important;
+  box-shadow: 0 0 0 3px var(--caramel-soft) !important;
 }
 
 #accountSheet .sheet-card input:disabled,
 #accountSheet .sheet-card select:disabled {
-  background: #f1f5f2 !important;
-  color: #718096 !important;
-  border-color: #d8e2dc !important;
+  background: var(--surface-sub, #f1f5f2) !important;
+  color: var(--muted) !important;
+  border-color: var(--line) !important;
   cursor: not-allowed !important;
-  opacity: 0.85 !important;
+  opacity: 0.75 !important;
 }
 
 #accountSheet .sheet-card select {
   padding-right: 36px !important;
   appearance: none !important;
   -webkit-appearance: none !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23162318'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%236F5E53'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") !important;
   background-repeat: no-repeat !important;
   background-position: calc(100% - 12px) center !important;
   background-size: 16px !important;
@@ -821,6 +863,33 @@
   .profile-name {
     display: none;
   }
+}
+
+@media (max-width: 600px) {
+  .accounts-overview-grid {
+    grid-template-columns: repeat(2, 1fr);
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  #accountSheet .sheet-grid-2,
+  #resetPassSheet .sheet-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+  #accountSheet .sheet-card,
+  #resetPassSheet .sheet-card,
+  #reset2faSheet .sheet-card {
+    padding: 20px 18px !important;
+  }
+}
+
+/* Dark theme refinements for Account Management */
+[data-theme="dark"] .role-badge.role-manager {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.3);
+}
+[data-theme="dark"] #accountSheet .sheet-card select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='%23FAF7F2'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") !important;
 }
 
 @media (max-width: 768px) {

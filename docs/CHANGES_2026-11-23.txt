@@ -1,0 +1,43 @@
+CafeFlow POS — Dark/Light Theme System, Google Authenticator 2FA Overhaul, Chart Theming & Architecture Documentation
+Release Date: November 23, 2026 | Environment: PHP 8.2 / MariaDB / Apache (XAMPP) / Vanilla JS ES Modules / Chart.js 4.4.4 | Commits: 31f4bf9..e3e24e6 | Status: Committed in Source Control
+
+================================================================================
+1. EXECUTIVE SUMMARY OF IMPLEMENTED ENHANCEMENTS
+================================================================================
+This release delivered a dual Light/Dark ("Espresso Roastery Night") theme system across the entire UI and chart layer, full Google Authenticator (TOTP) Two-Factor Authentication with recovery flows and forgot-password verification, modal Escape key guards, and system refactoring/audit specifications.
+
+• System-Wide Light & Dark Theme Toggle (commit 31f4bf9):
+  - Created `assets/js/core/theme.js` (148 lines) managing `cafeflow_theme` persistence in `localStorage`, OS `prefers-color-scheme` synchronization, topbar/dropdown toggle controls, `cafeflow:themechange` event broadcasting, and `getChartThemeColors()`.
+  - Extended `assets/css/variables.css` with `[data-theme="dark"]` / `body.dark-mode` Espresso Roastery Night surface, text, border, and semantic status tokens.
+  - Updated all modular stylesheets (`auth.css`, `base.css`, `cart.css`, `inventory.css`, `layout.css`, `modals.css`, `pos.css`, `products.css`, `queue.css`, `reports.css`, `responsive.css`, `topbar.css`, `waste.css`) plus `dashboard.js`, `reports.js`, `waste.js`, `app.js`, `index.php`, and `login.php`.
+
+• UI Overhaul & Two-Factor Authentication (2FA) Implementation (commits ed6c9c8, c31eadc):
+  - Implemented encrypted TOTP secret handling and RFC 6238 verification in `core/totp.php` (478 lines).
+  - Created `api/2fa_api.php` (340 lines) and `assets/js/modules/security-2fa.js` (507 lines) supporting QR setup, code verification, recovery code generation/regeneration, and Manager-side 2FA resets.
+  - Extended `api/auth_api.php`, `api/accounts_api.php`, `core/auth.php`, `core/db.php`, `database/schema.sql`, and `login.php` with 2FA login verification, 2FA-gated forgot-password reset flow, and audit/security updates.
+  - Documented 2FA architecture in `docs/MASTER_PROMPT_2FA_GOOGLE_AUTH.md` (179 lines) and added mock/report/security/forgot-password/2FA test suites (`tools/test_2fa_suite.php`, `tools/test_forgot_password_suite.php`, `tools/test_reports_suite.php`, `tools/test_security_and_edge_cases.php`, `tools/import_mock_sql.php`, `tools/verify_mock_distribution.php`).
+
+• Chart Theme Adaptation & Modal Keyboard Hardening (commits d03d6b3, e0895e3, 2cd4909):
+  - Adapted Top Sellers chart, summary panel, and stat chips in `assets/js/modules/reports.js` and `assets/css/reports.css` to respond dynamically to dark/light themes (`d03d6b3`).
+  - Adapted Predictive Analytics charts, simulation cards, and badges in `assets/js/modules/predictive.js` and `assets/css/predictive.css` to the theme system (`e0895e3`).
+  - Fixed modal Escape handling in `assets/js/modules/navigation.js` and `assets/js/core/utils.js` so pressing Escape closes dialogs without switching active views (`2cd4909`).
+
+• Architecture & Audit Specifications (commits 9ed524b, e3e24e6):
+  - Authored `REFACTORING_ROADMAP.txt` (453 lines) and `AUDIT_LOG_SPECIFICATION.txt` (343 lines).
+
+================================================================================
+2. DETAILED FILE-BY-FILE CODE CHANGES (SOURCE CONTROL)
+================================================================================
+
+1. Theme Engine & Stylesheets (`assets/js/core/theme.js`, `assets/css/*.css`):
+   - Added theme state controller (`getTheme`, `setTheme`, `toggleTheme`, `initTheme`, `getChartThemeColors`) and dark-mode CSS rules across 13+ stylesheets.
+   - Major expansions in `assets/css/reports.css`, `assets/css/predictive.css`, `assets/css/modals.css`, and `assets/css/auth.css`.
+
+2. 2FA Backend & Frontend (`core/totp.php`, `api/2fa_api.php`, `api/auth_api.php`, `api/accounts_api.php`, `core/auth.php`, `assets/js/modules/security-2fa.js`, `login.php`, `index.php`):
+   - Added TOTP enrollment, challenge verification, encrypted secret storage, emergency recovery codes, and forgot-password flows gated by 2FA.
+
+3. Charts, Predictive & POS Modules (`assets/js/modules/reports.js`, `predictive.js`, `accounts.js`, `inventory.js`, `products.js`, `waste.js`, `navigation.js`, `dashboard.js`):
+   - Added dark/light color resolution, expanded predictive and reporting charts, and fixed Escape propagation in confirm/sheet dialogs.
+
+4. Database, Docs & Automated Verification (`database/schema.sql`, `database/cafeflow_mock_data_1_year.sql`, `docs/MASTER_PROMPT_2FA_GOOGLE_AUTH.md`, `tools/*.php`):
+   - Expanded 1-year mock SQL data and added `test_2fa_suite.php`, `test_forgot_password_suite.php`, `test_reports_suite.php`, `test_security_and_edge_cases.php`, `import_mock_sql.php`, and `verify_mock_distribution.php`.

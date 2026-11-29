@@ -188,13 +188,11 @@ else {
 $startStr = $dtStart->format('Y-m-d 00:00:00');
 $endStr   = $dtEnd->format('Y-m-d 00:00:00');
 
-$includeMockParam = $_GET['include_mock'] ?? '0';
-// All 2025-2026 operational dataset records are stored with is_mock = 0;
-// synthetic test fixtures flagged with is_mock = 1 remain isolated unless include_mock=1 is passed.
-$includeMock = ($includeMockParam === '1' || $includeMockParam === 'true');
-$filterOnlyReal = !$includeMock;
-$mockFilterSql  = $filterOnlyReal ? " AND (is_mock = 0 OR is_mock IS NULL)" : "";
-$mockFilterTql  = $filterOnlyReal ? " AND (t.is_mock = 0 OR t.is_mock IS NULL)" : "";
+// Unified ledger: include all recorded transactions (historical/seeded & live POS)
+$includeMock = true;
+$filterOnlyReal = false;
+$mockFilterSql = "";
+$mockFilterTql = "";
 
 $pdo = db();
 
@@ -595,14 +593,13 @@ if ($format === 'html') {
         th, td { padding: 8px 10px; border-bottom: 1px solid #e6ddd2; text-align: left; }
         th { font-size: 12px; text-transform: uppercase; color: #7e6a59; }
         .num { text-align: right; }
-        .print-btn { padding: 8px 16px; background: #c07c2e; color: #fff; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; margin-bottom: 16px; }
-        @media print { .print-btn { display: none; } body { margin: 0; background: #fff; } .wrap { box-shadow: none; border: 0; } }
+        .export-link { padding: 8px 16px; background: #c07c2e; color: #fff; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; text-decoration: none; display: inline-block; }
       </style>
     </head>
     <body>
       <div class="wrap">
         <div style="display: flex; gap: 8px; margin-bottom: 16px;">
-          <a class="print-btn" style="text-decoration:none; margin-bottom: 0; background: #c07c2e;" href="export_excel.php?start=<?= urlencode($startDateStr) ?>&end=<?= urlencode($endDateStr) ?>">📥 Export Excel (.xlsx)</a>
+          <a class="export-link" href="export_excel.php?start=<?= urlencode($startDateStr) ?>&end=<?= urlencode($endDateStr) ?>">Export Excel (.xlsx)</a>
         </div>
         <h1>DK Cafe · Sales Report</h1>
         <div class="meta"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars($startDateStr, ENT_QUOTES, 'UTF-8') ?> to <?= htmlspecialchars($endDateStr, ENT_QUOTES, 'UTF-8') ?>)</div>

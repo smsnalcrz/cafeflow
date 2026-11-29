@@ -45,18 +45,30 @@ echo "   CAFEFLOW FORGOT PASSWORD & DIRECT 2FA LOGIN TEST SUITE             \n";
 echo "======================================================================\n\n";
 
 // -----------------------------------------------------------------------------
-// 1. Inspect Existing Users & 2FA State
+// 1. Setup Isolated 2FA Test Manager & Inspect Integrity
 // -----------------------------------------------------------------------------
-echo "--- 1. Testing Existing User 2FA Integrity ---\n";
-$stmt = $pdo->query("SELECT user_id, username, password_hash, two_factor_secret, two_factor_enabled FROM users WHERE username = 'manager' LIMIT 1");
+echo "--- 1. Testing User 2FA Integrity ---\n";
+$targetUsername = 'test_forgot_2fa_mgr';
+$pdo->prepare("DELETE FROM users WHERE username = ?")->execute([$targetUsername]);
+$tempPlainSecret = totp_generate_secret();
+$tempEncSecret   = totp_encrypt_secret($tempPlainSecret);
+$tempRecCodes    = json_encode([password_hash('REC12345', PASSWORD_DEFAULT)]);
+$tempPassHash    = password_hash('MgrTemp2fa!123', PASSWORD_DEFAULT);
+$pdo->prepare("
+    INSERT INTO users (full_name, username, email, password_hash, role, status, two_factor_secret, two_factor_enabled, two_factor_confirmed_at, two_factor_recovery_codes)
+    VALUES ('Forgot 2FA Test Mgr', ?, 'forgot2fa@cafeflow.com', ?, 'manager', 'active', ?, 1, NOW(), ?)
+")->execute([$targetUsername, $tempPassHash, $tempEncSecret, $tempRecCodes]);
+
+$stmt = $pdo->prepare("SELECT user_id, username, password_hash, two_factor_secret, two_factor_enabled FROM users WHERE username = ? LIMIT 1");
+$stmt->execute([$targetUsername]);
 $manager = $stmt->fetch();
 
 assertTest("Manager user exists", $manager !== false);
 assertTest("Manager has 2FA enabled", !empty($manager['two_factor_enabled']));
 assertTest("Manager has active two_factor_secret", !empty($manager['two_factor_secret']));
 
-$originalSecret = $manager['two_factor_secret'];
-$originalPassHash = $manager['password_hash'];
+$originalSecret = (string) $manager['two_factor_secret'];
+$originalPassHash = (string) $manager['password_hash'];
 $managerId = (int) $manager['user_id'];
 
 // User without 2FA (or create fallback if all users have 2FA enabled)
@@ -97,7 +109,7 @@ assertTest("Forgot password init: User without 2FA rejected with Manager contact
 $resInitMgr = runSubPhp('
 $_SERVER["REQUEST_METHOD"] = "POST";
 $_SERVER["REMOTE_ADDR"] = "127.0.0.1";
-$_POST = ["action" => "forgot_password_init", "identifier" => "manager"];
+$_POST = ["action" => "forgot_password_init", "identifier" => "' . addslashes($targetUsername) . '"];
 include "' . addslashes(__DIR__ . '/../api/auth_api.php') . '";
 ');
 assertTest("Forgot password init: Manager with 2FA succeeds and requires 2FA",
@@ -116,7 +128,7 @@ require_once "' . addslashes(__DIR__ . '/../core/auth.php') . '";
 init_session();
 $_SESSION["pending_password_reset"] = [
     "user_id" => ' . $managerId . ',
-    "username" => "manager",
+    "username" => "' . addslashes($targetUsername) . '",
     "stage" => "awaiting_2fa",
     "created_at" => time()
 ];
@@ -137,7 +149,7 @@ require_once "' . addslashes(__DIR__ . '/../core/auth.php') . '";
 init_session();
 $_SESSION["pending_password_reset"] = [
     "user_id" => ' . $managerId . ',
-    "username" => "manager",
+    "username" => "' . addslashes($targetUsername) . '",
     "stage" => "awaiting_2fa",
     "created_at" => time()
 ];
@@ -161,7 +173,7 @@ require_once "' . addslashes(__DIR__ . '/../core/auth.php') . '";
 init_session();
 $_SESSION["pending_password_reset"] = [
     "user_id" => ' . $managerId . ',
-    "username" => "manager",
+    "username" => "' . addslashes($targetUsername) . '",
     "stage" => "awaiting_new_password",
     "created_at" => time()
 ];
@@ -179,7 +191,7 @@ require_once "' . addslashes(__DIR__ . '/../core/auth.php') . '";
 init_session();
 $_SESSION["pending_password_reset"] = [
     "user_id" => ' . $managerId . ',
-    "username" => "manager",
+    "username" => "' . addslashes($targetUsername) . '",
     "stage" => "awaiting_new_password",
     "created_at" => time()
 ];
@@ -198,7 +210,7 @@ require_once "' . addslashes(__DIR__ . '/../core/auth.php') . '";
 init_session();
 $_SESSION["pending_password_reset"] = [
     "user_id" => ' . $managerId . ',
-    "username" => "manager",
+    "username" => "' . addslashes($targetUsername) . '",
     "stage" => "awaiting_new_password",
     "created_at" => time()
 ];
@@ -210,7 +222,8 @@ assertTest("Forgot password complete: Successfully completes reset",
     ($resResetSuccess['json']['success'] ?? false) === true);
 
 // CRITICAL VERIFICATION: Check Database State!
-$stmtAfter = $pdo->query("SELECT user_id, password_hash, two_factor_secret, two_factor_enabled FROM users WHERE username = 'manager' LIMIT 1");
+$stmtAfter = $pdo->prepare("SELECT user_id, password_hash, two_factor_secret, two_factor_enabled FROM users WHERE username = ? LIMIT 1");
+$stmtAfter->execute([$targetUsername]);
 $managerAfter = $stmtAfter->fetch();
 
 assertTest("CRITICAL: two_factor_secret remains EXACTLY identical (setup key preserved)",
@@ -224,15 +237,15 @@ assertTest("New password verified in database",
 $resLoginWithNewPass = runSubPhp('
 $_SERVER["REQUEST_METHOD"] = "POST";
 $_SERVER["REMOTE_ADDR"] = "127.0.0.1";
-$_POST = ["action" => "login", "identifier" => "manager", "password" => "' . $testNewPassword . '"];
+$_POST = ["action" => "login", "identifier" => "' . addslashes($targetUsername) . '", "password" => "' . $testNewPassword . '"];
 include "' . addslashes(__DIR__ . '/../api/auth_api.php') . '";
 ');
 assertTest("Login with new password triggers 2FA challenge with active setup key",
     ($resLoginWithNewPass['json']['success'] ?? false) === true && ($resLoginWithNewPass['json']['requires_2fa'] ?? false) === true);
 
-// Restore original manager password hash so manager password remains unchanged!
-$restore = $pdo->prepare("UPDATE users SET password_hash = ? WHERE username = 'manager'");
-$restore->execute([$originalPassHash]);
+// Restore original test user password hash!
+$restore = $pdo->prepare("UPDATE users SET password_hash = ? WHERE username = ?");
+$restore->execute([$originalPassHash, $targetUsername]);
 assertTest("Restored original manager password hash in database", true);
 
 // -----------------------------------------------------------------------------
@@ -264,7 +277,7 @@ assertTest("Direct 2FA login: User without 2FA rejected",
 $resWrongDirect = runSubPhp('
 $_SERVER["REQUEST_METHOD"] = "POST";
 $_SERVER["REMOTE_ADDR"] = "127.0.0.1";
-$_POST = ["action" => "login_via_2fa", "identifier" => "manager", "code" => "000000"];
+$_POST = ["action" => "login_via_2fa", "identifier" => "' . addslashes($targetUsername) . '", "code" => "000000"];
 include "' . addslashes(__DIR__ . '/../api/auth_api.php') . '";
 ');
 assertTest("Direct 2FA login: Wrong code rejected",
@@ -278,7 +291,7 @@ $directValidCode = totp_generate_code($decSecret, $nextTimestamp);
 $resDirectValid = runSubPhp('
 $_SERVER["REQUEST_METHOD"] = "POST";
 $_SERVER["REMOTE_ADDR"] = "127.0.0.1";
-$_POST = ["action" => "login_via_2fa", "identifier" => "manager", "code" => "' . $directValidCode . '"];
+$_POST = ["action" => "login_via_2fa", "identifier" => "' . addslashes($targetUsername) . '", "code" => "' . $directValidCode . '"];
 include "' . addslashes(__DIR__ . '/../api/auth_api.php') . '";
 echo json_encode(["is_authenticated" => is_authenticated(), "user_id" => $_SESSION["user_id"] ?? null, "role" => $_SESSION["user_role"] ?? null]);
 ');
@@ -288,13 +301,13 @@ if (($resDirectValid['json']['success'] ?? false) !== true) {
 assertTest("Direct 2FA login: Valid TOTP code logs in successfully without password",
     ($resDirectValid['json']['success'] ?? false) === true);
 assertTest("Direct 2FA login: Session is authenticated as manager",
-    ($resDirectValid['json']['user']['username'] ?? '') === 'manager');
+    ($resDirectValid['json']['user']['username'] ?? '') === $targetUsername);
 
 // Negative: Replay attack on direct 2FA login
 $resReplay = runSubPhp('
 $_SERVER["REQUEST_METHOD"] = "POST";
 $_SERVER["REMOTE_ADDR"] = "127.0.0.1";
-$_POST = ["action" => "login_via_2fa", "identifier" => "manager", "code" => "' . $directValidCode . '"];
+$_POST = ["action" => "login_via_2fa", "identifier" => "' . addslashes($targetUsername) . '", "code" => "' . $directValidCode . '"];
 include "' . addslashes(__DIR__ . '/../api/auth_api.php') . '";
 ');
 assertTest("Direct 2FA login: Replayed TOTP code rejected atomically",
@@ -304,7 +317,8 @@ assertTest("Direct 2FA login: Replayed TOTP code rejected atomically",
 // 6. Regression Check: Existing 2FA Suite Integrity
 // -----------------------------------------------------------------------------
 echo "\n--- 6. Verifying User 2FA Secrets Remain Intact ---\n";
-$stmtFinal = $pdo->query("SELECT user_id, username, two_factor_secret, two_factor_enabled FROM users WHERE username = 'manager' LIMIT 1");
+$stmtFinal = $pdo->prepare("SELECT user_id, username, two_factor_secret, two_factor_enabled FROM users WHERE username = ? LIMIT 1");
+$stmtFinal->execute([$targetUsername]);
 $mgrFinal = $stmtFinal->fetch();
 
 assertTest("Final Check: two_factor_secret was NOT cleared or changed",
@@ -312,7 +326,7 @@ assertTest("Final Check: two_factor_secret was NOT cleared or changed",
 assertTest("Final Check: two_factor_enabled is still 1",
     (int) $mgrFinal['two_factor_enabled'] === 1);
 
-$pdo->exec("DELETE FROM users WHERE username = 'test_no_2fa_user'");
+$pdo->prepare("DELETE FROM users WHERE username IN ('test_no_2fa_user', ?)")->execute([$targetUsername]);
 
 echo "\n======================================================================\n";
 echo "   TEST RUN COMPLETE: $testsPassed PASSED, $testsFailed FAILED\n";

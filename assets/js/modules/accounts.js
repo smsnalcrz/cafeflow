@@ -103,6 +103,8 @@ window.CafeFlow = window.CafeFlow || {};
 
       if (accountFilter === 'pending' && acc.status !== 'pending') return false;
 
+      if (accountFilter === 'inactive' && acc.status !== 'inactive') return false;
+
 
 
       // Filter by search query
@@ -285,8 +287,8 @@ window.CafeFlow = window.CafeFlow || {};
         }
 
         // Protect last active manager
-
-        if (isManager && accountsOverview.managers <= 1) {
+        const activeManagersCount = accountsList.filter(a => a.role === 'manager' && a.status === 'active').length;
+        if (isManager && activeManagersCount <= 1) {
 
           deactBtn.disabled = true;
 
@@ -323,11 +325,11 @@ window.CafeFlow = window.CafeFlow || {};
       // 2FA Status Badge
       let twoFactorBadge;
       if (acc.two_factor_status === 'enabled') {
-        twoFactorBadge = h('span', { class: 'status-badge active', style: 'background: var(--green-light); color: var(--green); border: 1px solid rgba(42,155,82,0.3); font-size: 11px; font-weight: 800;' }, 'ENABLED');
+        twoFactorBadge = h('span', { class: 'twofa-badge enabled' }, 'ENABLED');
       } else if (acc.two_factor_status === 're-enrollment') {
-        twoFactorBadge = h('span', { class: 'status-badge pending', style: 'background: var(--amber-light); color: var(--amber); border: 1px solid rgba(232,98,58,0.3); font-size: 11px; font-weight: 800;' }, 'RE-ENROLL');
+        twoFactorBadge = h('span', { class: 'twofa-badge re-enroll' }, 'RE-ENROLL');
       } else {
-        twoFactorBadge = h('span', { class: 'status-badge inactive', style: 'font-size: 11px; opacity: 0.65;' }, 'DISABLED');
+        twoFactorBadge = h('span', { class: 'twofa-badge disabled' }, 'DISABLED');
       }
 
       const tr = h('tr', {},
@@ -591,399 +593,8 @@ window.CafeFlow = window.CafeFlow || {};
 
 
   /* ------------------------------------------------------------------ *
-
-   *  Account Management Form & Search Handlers
-
+   *  Account Management Form & Search Handlers (Bound in initAccountEvents)
    * ------------------------------------------------------------------ */
-
-  const accSearch = $('#accountSearch');
-
-  const accSearchClear = $('#accountSearchClearBtn');
-
-  if (accSearch) {
-
-    accSearch.addEventListener('input', () => {
-
-      accountSearchQuery = accSearch.value;
-
-      if (accSearchClear) accSearchClear.hidden = !accSearch.value.trim();
-
-      renderAccountsTable();
-
-    });
-
-  }
-
-  if (accSearchClear) {
-
-    accSearchClear.addEventListener('click', () => {
-
-      if (accSearch) accSearch.value = '';
-
-      accountSearchQuery = '';
-
-      accSearchClear.hidden = true;
-
-      renderAccountsTable();
-
-      accSearch?.focus();
-
-    });
-
-  }
-
-
-
-  // Filter Tabs
-
-  $$('.acc-filter-tab').forEach(tab => {
-
-    tab.addEventListener('click', () => {
-
-      $$('.acc-filter-tab').forEach(t => t.classList.remove('active'));
-
-      tab.classList.add('active');
-
-      accountFilter = tab.dataset.filter || 'all';
-
-      renderAccountsTable();
-
-    });
-
-  });
-
-
-
-  // Open New Account Sheet
-
-  const addNewAccBtn = $('#addNewAccountBtn');
-
-  if (addNewAccBtn) addNewAccBtn.addEventListener('click', openCreateAccountSheet);
-
-
-
-  // Close Sheets
-
-  const accCancelBtn = $('#accountSheetCancel');
-
-  if (accCancelBtn) accCancelBtn.addEventListener('click', closeAccountSheet);
-
-  const accSheet = $('#accountSheet');
-
-  if (accSheet) {
-
-    accSheet.addEventListener('click', (e) => {
-
-      if (e.target === accSheet) closeAccountSheet();
-
-    });
-
-  }
-
-
-
-  const resetCancelBtn = $('#resetPassCancel');
-
-  if (resetCancelBtn) resetCancelBtn.addEventListener('click', closeResetPassSheet);
-
-  const resetSheet = $('#resetPassSheet');
-
-  if (resetSheet) {
-
-    resetSheet.addEventListener('click', (e) => {
-
-      if (e.target === resetSheet) closeResetPassSheet();
-
-    });
-
-  }
-
-
-
-  // Account Form Save
-
-  const accForm = $('#accountForm');
-
-  if (accForm) {
-
-    accForm.addEventListener('submit', async (e) => {
-
-      e.preventDefault();
-
-      const errBox = $('#accountSheetError');
-
-      errBox.hidden = true;
-
-      errBox.textContent = '';
-
-
-
-      const userId = $('#accUserId').value;
-
-      const isEdit = Boolean(userId);
-
-      const fullName = $('#accFullName').value.trim();
-
-      const username = $('#accUsername').value.trim();
-
-      const email = $('#accEmail').value.trim();
-
-      const role = $('#accRole').value;
-
-      const status = $('#accStatus').value;
-
-      const pass = $('#accPassword').value;
-
-      const confirmPass = $('#accConfirmPassword').value;
-
-
-
-      if (!fullName) {
-
-        errBox.textContent = 'Full Name is required.';
-
-        errBox.hidden = false;
-
-        return;
-
-      }
-
-      if (!isEdit && !username) {
-
-        errBox.textContent = 'Username is required.';
-
-        errBox.hidden = false;
-
-        return;
-
-      }
-
-      if (!isEdit && (!pass || pass.length < 6)) {
-
-        errBox.textContent = 'Password must be at least 6 characters.';
-
-        errBox.hidden = false;
-
-        return;
-
-      }
-
-      if (pass && pass !== confirmPass) {
-
-        errBox.textContent = 'Passwords do not match.';
-
-        errBox.hidden = false;
-
-        return;
-
-      }
-
-
-
-      const saveBtn = $('#accountSheetSaveBtn');
-
-      saveBtn.disabled = true;
-
-      saveBtn.textContent = 'Saving…';
-
-
-
-      try {
-
-        const payload = isEdit ? {
-
-          action: 'update',
-
-          user_id: parseInt(userId, 10),
-
-          full_name: fullName,
-
-          email: email,
-
-          role: role,
-
-          status: status,
-
-          password: pass,
-
-          csrf_token: currentUser.csrf_token
-
-        } : {
-
-          action: 'create',
-
-          full_name: fullName,
-
-          username: username,
-
-          email: email,
-
-          role: role,
-
-          status: status,
-
-          password: pass,
-
-          csrf_token: currentUser.csrf_token
-
-        };
-
-
-
-        const res = await api('accounts_api.php', payload);
-
-        toast(res.message || 'Account saved.', 'success', 3000);
-
-        closeAccountSheet();
-
-        loadAccounts();
-
-      } catch (err) {
-
-        errBox.textContent = err.message;
-
-        errBox.hidden = false;
-
-      } finally {
-
-        saveBtn.disabled = false;
-
-        saveBtn.textContent = 'Save Account';
-
-      }
-
-    });
-
-  }
-
-
-
-  // Reset Password Form Submit
-
-  const resetForm = $('#resetPassForm');
-
-  if (resetForm) {
-
-    resetForm.addEventListener('submit', async (e) => {
-
-      e.preventDefault();
-
-      const errBox = $('#resetPassError');
-
-      errBox.hidden = true;
-
-      errBox.textContent = '';
-
-
-
-      const userId = $('#resetUserId').value;
-
-      const newPass = $('#resetNewPass').value;
-
-      const confirmPass = $('#resetConfirmPass').value;
-
-
-
-      if (newPass.length < 6) {
-
-        errBox.textContent = 'New password must be at least 6 characters.';
-
-        errBox.hidden = false;
-
-        return;
-
-      }
-
-      if (newPass !== confirmPass) {
-
-        errBox.textContent = 'Passwords do not match.';
-
-        errBox.hidden = false;
-
-        return;
-
-      }
-
-
-
-      const saveBtn = $('#resetPassSaveBtn');
-
-      saveBtn.disabled = true;
-
-      saveBtn.textContent = 'Resetting…';
-
-
-
-      try {
-
-        const res = await api('accounts_api.php', {
-
-          action: 'reset_password',
-
-          user_id: parseInt(userId, 10),
-
-          new_password: newPass,
-
-          confirm_password: confirmPass,
-
-          csrf_token: currentUser.csrf_token
-
-        });
-
-        toast(res.message || 'Password reset successfully.', 'success', 3000);
-
-        closeResetPassSheet();
-
-      } catch (err) {
-
-        errBox.textContent = err.message;
-
-        errBox.hidden = false;
-
-      } finally {
-
-        saveBtn.disabled = false;
-
-        saveBtn.textContent = 'Set New Password';
-
-      }
-
-    });
-
-  }
-
-
-
-  // Password Show/Hide Toggle Buttons
-
-  $$('.btn-toggle-pass').forEach(btn => {
-
-    btn.addEventListener('click', () => {
-
-      const targetId = btn.getAttribute('data-target');
-
-      const input = document.getElementById(targetId);
-
-      if (!input) return;
-
-      if (input.type === 'password') {
-
-        input.type = 'text';
-
-        btn.textContent = '🙈';
-
-      } else {
-
-        input.type = 'password';
-
-        btn.textContent = '👁️';
-
-      }
-
-    });
-
-  });
-
 
   function initAccountEvents() {
     // Search input
@@ -1251,21 +862,7 @@ window.CafeFlow = window.CafeFlow || {};
       });
     }
 
-    // Password Show/Hide Toggle Buttons
-    $$('.btn-toggle-pass').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const targetId = btn.getAttribute('data-target');
-        const input = document.getElementById(targetId);
-        if (!input) return;
-        if (input.type === 'password') {
-          input.type = 'text';
-          btn.textContent = '🙈';
-        } else {
-          input.type = 'password';
-          btn.textContent = '👁️';
-        }
-      });
-    });
+    // Note: .btn-toggle-pass buttons are wired globally in app.js
   }
 
   window.CafeFlow.accounts = {

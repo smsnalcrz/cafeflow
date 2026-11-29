@@ -1,0 +1,15 @@
+# Block direct web access to dotfiles (.git, .env, .2fa_key, etc.) and internal source files
+Options -Indexes
+
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>
+
+<FilesMatch "\.(sql|py|md|txt|docx|log|bak|jsonl)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(\.git|core|tools|views|docs|ref_materials|cloudflare_deploy)/ - [F,L]
+</IfModule>

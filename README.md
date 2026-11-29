@@ -82,41 +82,32 @@ Built with vanilla PHP 8, modern modular JavaScript (ES6+), Python 3 (OpenXML en
     - **Resized & Centered Payment Breakdown**: Donut chart with center hover percentage indicator and cash vs. GCash distribution analysis.
     - **Dedicated Analytical Narratives for Every Chart**: Every graph renders a strategic business narrative detailing revenue velocity, margin implications, and cashless adoption.
     - **Balanced "Compare All" Grid Geometry**: Top row dual-column grid (Sales Trend + Top Products) and full-width bottom row (Payment Breakdown + Tender Audit Narrative).
-- **Master 7-Worksheet Enterprise Sales Workbook (`DK_Cafe_Executive_Sales_*.xlsx`)**:
-  Generated dynamically via Python (`core/excel_generator.py`) and streamed via `api/export_excel.php`:
-  * **Sheet 1 ('Executive Dashboard')**: Executive Deep Espresso banner (`#1F1610`), 6 high-contrast KPI cards, payment channel reconciliation, product category mix, and an embedded native OpenXML vector **Doughnut Chart**.
-  * **Sheet 2 ('Predictive Demand Forecast')**: Holt-Winters time-series projection with 90% confidence bounds, day-of-week seasonality, and an embedded native vector **Line Chart**.
-  * **Sheet 3 ('Predictive Inventory Reorder')**: Raw ingredient consumption velocity, current stock vs. restock thresholds, projected runout dates, and prioritized replenishment directives (`CRITICAL`, `WARNING`, `STABLE`).
-  * **Sheet 4 ('Hourly Rush & Staffing Model')**: Shift-by-shift transaction density, peak rush identification, recommended barista staffing allocations, and an embedded native vector **Column Bar Chart**.
-  * **Sheet 5 ('Product Performance')**: Menu item ranking with podium badges (#1, #2, #3), units sold, gross sales, revenue share %, and an embedded native horizontal **Bar Chart** comparing Top 10 Best Sellers.
-  * **Sheet 6 ('Itemized Sales Ledger')**: 21-column granular audit ledger with frozen header rows, auto-filters, alternating zebra striping, and dynamic `=SUBTOTAL(9, ...)` accounting rows that recalculate automatically when filtered.
-  * **Sheet 7 ('Raw Inventory & Stock Health')**: Complete stock audit tracking all 62 physical supplies with health pills (`HEALTHY`, `LOW STOCK`, `OUT OF STOCK`) and reorder quantities.
-- **Decommissioned Legacy CSV Exports**: Retired fragmented streaming CSV endpoints in favor of presentation-grade, ECMA-376 OpenXML workbooks compatible with Microsoft Excel, Microsoft 365, Google Sheets, and LibreOffice Calc.
+- **Enterprise Excel Engine & Automatic CSV Fallbacks (`api/export_excel.php`)**:
+  - Generates multi-sheet OpenXML `.xlsx` workbooks (`core/excel_generator.py`) when Python (`openpyxl`, `pymysql`) is present on the host.
+  - Automatically falls back to UTF-8 BOM CSV exports ([`core/predictive_csv_fallback.php`](core/predictive_csv_fallback.php) for Predictive forecasts and [`core/legacy_excel_fallback.php`](core/legacy_excel_fallback.php) for Sales transactions) whenever Python is unavailable.
 
 ### 10. Predictive Machine Learning & Demand Forecasting Engine
-- **Seasonal Decomposition & Holt-Winters Forecasting (`api/predictive_api.php`)**:
-  * Employs multi-seasonal time-series forecasting calibrated against Philippine retail cycles (Habagat rainy season, Tag-init summer beach surges, Quincena 15th/30th paydays, and Q4 Ber-months holiday spikes).
-  * Evaluates baseline levels, trend velocity, and weekly cyclical seasonality with 90% confidence intervals (upper/lower bounds).
+- **Seasonal Decomposition & Linear Trend Regression (`api/predictive_api.php`, `core/predictive_engine.php`)**:
+  * Calibrates baseline daily revenue, day-of-week cadence, month-of-year seasonality, open-day occupancy ratios (for store closures), 60-day momentum trend, and Philippine Quincena (15th/30th) payday lift from completed transaction history.
+  * Evaluates chronological 30-day holdout MAE, WAPE, and accuracy dynamically with IQR outlier winsorization.
 - **4 Dedicated Forecasting Horizons**:
-  * **Daily Prediction**: 24-hour demand projection, hourly rush curves (peak rush `7:00 PM – 9:00 PM`), and shift barista staffing recommendations.
-  * **7-Day Prediction**: Weekly trajectory with Quincena payday indicators and weekend surge modeling.
-  * **Specific Month Prediction**: 30-day projection with day-of-week seasonality, moving averages, and ingredient consumption projections.
-  * **Yearly Prediction**: Annual trajectory with 12-month trend forecasting, macro retail commentary, and capacity planning.
-- **1-Click Model Recalculation (`#predRecalculateBtn`)**: Instant model retraining from the latest database transaction records with solid high-contrast notification feedback (`.toast.info` with solid dark navy gradient `#1a3a5f` -> `#0f243d` and `z-index: 2000`).
-- **1-Click Dedicated Forecast Export (`#predExportExcelBtn`)**: Direct download of the 7-sheet executive forecast workbook (`DK_Cafe_Executive_Predictive_Forecast_*.xlsx`).
-- **Strict Role-Based Access Control**: Exclusively accessible to the Manager role. Direct API requests from Baristas or unauthenticated clients are strictly rejected with `HTTP 403 Forbidden`.
+  * **Daily Prediction**: Hourly expected vs. actual demand curve (`6:00 AM – 10:00 PM`) with dynamic peak rush hour ranking.
+  * **7-Day Prediction**: Weekly trajectory comparing expected vs. recorded actuals.
+  * **Specific Month Prediction**: Full calendar-month daily progression with elapsed expected-to-date variance.
+  * **Yearly Prediction**: 12-month annual trajectory, peak month/day identification, Hamilton product unit apportionment, and cup-size recipe material burn rates (`12oz Hot`, `16oz`, `22oz`).
+- **1-Click Model Recalculation (`#predRecalculateBtn`)**: Instant recalculation from latest transaction records.
+- **1-Click Dedicated Forecast Export (`#predExportExcelBtn`)**: Direct download of the predictive forecast workbook (`.xlsx` via Python or `.csv` via dependency-free PHP fallback).
+- **Strict Role-Based Access Control**: Exclusively accessible to the Manager role (`HTTP 403 Forbidden` for Baristas or unauthenticated clients).
 
-### 11. Full-Page Edge-to-Edge Workspaces & Modern UI Design System
-- **1424x719px Full Desktop Workspaces**: `#reportModal` and `#predictiveModal` expand edge-to-edge across the screen (`padding: 0px`, `border-radius: 0px`), providing ample breathing room for multi-chart layouts, KPI cards, and analytical narratives.
-- **Constrained Scrollable Breakdown Ledger**: Sales report monthly breakdown table constrained to `max-height: 340px` with vertical scrolling and sticky column headers, eliminating awkward page overflow.
-- **Clean Yearly View Alignment**: Sanitized yearly sales view to match the clean layout of Specific Month view, eliminating redundant alert badges and "Actual Production" tags in favor of unified period metadata.
-- **Balanced 2x2 Manager Dashboard**: Replaced asymmetrical card placements with a balanced 2x2 responsive grid layout (`grid-template-columns: 1fr 1fr`).
-- **Zero-Emoji Professional Design System**: Completely purged emojis across all menus, buttons, modals, toasts, and dialogs. Replaced with clean vector SVGs, `.status-pip` indicators, and modern sans-serif typography (`Work Sans`).
+### 11. Full-Page Workspaces, Theme System & Modern UI Design System
+- **Light & Dark Themes (`assets/js/core/theme.js`)**: Switchable between Light Mode and Espresso Roastery Night Dark Mode across POS, Manager Dashboard, Reports, Waste, Audit Log, Account Management, 2FA, and Predictive Analytics.
+- **Balanced 2x2 Manager Dashboard**: Clean responsive 2x2 grid layout (`grid-template-columns: repeat(2, 1fr)`).
+- **Zero-Emoji Design System**: Replaced UI emojis with vector SVGs, status pills, and consistent semantic design tokens (`assets/css/variables.css`).
 
 ### 12. Modular Frontend JavaScript Architecture
-- **Zero-Dependency Modular Design**: Decomposed from a legacy monolithic script into 16 ES modules:
-  * `core/config.js`, `core/state.js`, `core/utils.js`, `core/api.js`
-  * `modules/pos-menu.js`, `modules/pos-cart.js`, `modules/pos-queue.js`, `modules/inventory.js`, `modules/products.js`, `modules/accounts.js`, `modules/reports.js`, `modules/predictive.js`, `modules/receipt.js`, `modules/dashboard.js`, `modules/navigation.js`
+- **Zero-Dependency Modular Design**: Split across clean ES modules:
+  * `core/config.js`, `core/state.js`, `core/utils.js`, `core/api.js`, `core/theme.js`
+  * `modules/pos-menu.js`, `modules/pos-cart.js`, `modules/pos-queue.js`, `modules/inventory.js`, `modules/products.js`, `modules/accounts.js`, `modules/reports.js`, `modules/predictive.js`, `modules/waste.js`, `modules/audit.js`, `modules/security-2fa.js`, `modules/receipt.js`, `modules/dashboard.js`, `modules/navigation.js`
   * `app.js` (orchestration and bootstrapping)
 - **Zero Functional Regression**: Retained full `window.CafeFlow` namespace and global window bindings to seamlessly preserve HTML inline event compatibility (`window.loadReport`, `window.viewReceipt`, etc.).
 
@@ -133,92 +124,63 @@ Built with vanilla PHP 8, modern modular JavaScript (ES6+), Python 3 (OpenXML en
 ## System Architecture & Directory Structure
 
 ```text
-cafeflow_v5-1/
+cafeflow/
 ├── api/                           # Backend REST API Endpoints (JSON / Binary)
-│   ├── accounts_api.php           # Staff account CRUD, role changes, password resets
-│   ├── auth_api.php               # Login, session inspection, logout, brute-force rate limit
-│   ├── cancel_order.php           # Cancels orders & reverses ingredient deductions
+│   ├── 2fa_api.php                # Two-Factor Authentication setup, confirm, disable & recovery codes
+│   ├── accounts_api.php           # Staff account CRUD, role changes, password & 2FA resets
+│   ├── audit_api.php              # Immutable activity & security audit log queries/exports
+│   ├── audit_beacon.php           # Non-blocking navigation telemetry beacon
+│   ├── auth_api.php               # Login, 2FA verify, forgot-password, logout & brute-force rate limit
+│   ├── cancel_order.php           # Cancels/voids orders & records waste / reverses reserved stock
 │   ├── checkout.php               # Validates cart, verifies raw inventory, creates orders
 │   ├── complete_order.php         # Completes orders & atomically deducts raw ingredients
-│   ├── export_excel.php           # Streams enterprise 7-sheet Excel (.xlsx) sales & forecast workbooks
+│   ├── export_excel.php           # Streams Excel (.xlsx) or CSV fallback reports & forecasts
 │   ├── fetch_menu.php             # Serves menu cards with size pricing & stock status
 │   ├── fetch_queue.php            # Serves pending barista queue items & low stock alerts
+│   ├── heartbeat.php              # Keeps active user session timestamps refreshed
 │   ├── inventory_api.php          # Raw supplies CRUD, stock counts, restock actions
-│   ├── predictive_api.php         # Holt-Winters ML forecasting engine (Daily, 7-Day, Month, Year)
+│   ├── manual_waste.php           # Logs manual ingredient spoilage & wastage events
+│   ├── predictive_api.php         # Demand forecasting engine (Daily, 7-Day, Month, Year)
 │   ├── products_api.php           # Product management, recipe linking & image upload
 │   ├── report.php                 # Analytics, date filtering & sales report data
-│   └── transactions_api.php       # Past order lookups, receipts & live search filtering
+│   ├── transactions_api.php       # Past order lookups, receipts & live search filtering
+│   └── waste_api.php              # Waste & income-loss reporting & trend analytics
 ├── assets/                        # Client-Side Frontend Assets
-│   ├── css/                       # Modular Stylesheet Architecture
-│   │   ├── auth.css               # Login, account management & profile styling
-│   │   ├── base.css               # Reset, typography, utility classes, solid toasts
-│   │   ├── cart.css               # POS cart drawer, steppers, discount layout
-│   │   ├── inventory.css          # Raw inventory modal, table, threshold badges
-│   │   ├── layout.css             # Main grid, contextual empty states (.cf-empty-state)
-│   │   ├── modals.css             # Modal backdrops, header actions, sheet cards
-│   │   ├── pos.css                # Cashier menu grid, category pills, item cards
-│   │   ├── predictive.css         # Full-page predictive workspace, KPI cards, rush charts
-│   │   ├── print.css              # 58mm/80mm thermal receipt printer styles
-│   │   ├── products.css           # Product management form, cup size builder
-│   │   ├── queue.css              # Barista preparation tickets & wait-time SLA badges
-│   │   ├── reports.css            # Full-page sales report workspace, 340px scrollable breakdown ledger
-│   │   ├── responsive.css         # Mobile and tablet responsive breakpoint adaptations
-│   │   ├── style.css              # Master CSS bundler / loader
-│   │   ├── topbar.css             # Header, dual brand lockup, connection indicator
-│   │   └── variables.css          # Color tokens, spacing, typography variables
+│   ├── css/                       # Modular Stylesheets (variables, base, topbar, modals, workspace views)
 │   ├── js/                        # Modular JavaScript Architecture (ES6+)
-│   │   ├── core/                  # Foundational Subsystems
-│   │   │   ├── api.js             # Hardened fetch wrapper with auto CSRF injection
-│   │   │   ├── config.js          # Global constants, currency formatting, endpoints
-│   │   │   ├── state.js           # Centralized reactive application state store
-│   │   │   └── utils.js           # DOM helpers, toast notifications, emptyState() component
-│   │   ├── modules/               # Single-Responsibility Feature Modules
-│   │   │   ├── accounts.js        # Staff administration & RBAC management
-│   │   │   ├── dashboard.js       # Manager workspace KPI cards & 2x2 grid layout
-│   │   │   ├── icons.js           # SVG icon definitions & helpers (Zero emojis)
-│   │   │   ├── inventory.js       # Supplies table, restock modal, threshold alerts
-│   │   │   ├── navigation.js      # View switching, modal lifecycle, keyboard esc
-│   │   │   ├── pos-cart.js        # Cart management, discount math, Cash/GCash tender
-│   │   │   ├── pos-menu.js        # Menu rendering, category scroll, size popover
-│   │   │   ├── pos-queue.js       # Barista queue poller, ticket completion & voiding
-│   │   │   ├── predictive.js      # Multi-period ML forecasting, Chart.js graphs, recalculate handler
-│   │   │   ├── products.js        # Product catalog, multi-size pricing, recipe builder
-│   │   │   ├── receipt.js         # Official E-Receipt generator & thermal print formatting
-│   │   │   └── reports.js         # Sales analytics, 340px scrollable ledger, calendar drawer
-│   │   ├── vendor/                # Vendored Offline Third-Party Libraries
-│   │   │   └── chart.umd.min.js   # Local Chart.js library for offline vector charts
-│   │   ├── app.js                 # Master bootstrap coordinator & event delegator
-│   │   └── script.js              # Backward-compatibility legacy script facade
-│   └── images/                    # System & Brand Graphics
-│       ├── cafeflow_logo.svg      # Vector circular emblem for CafeFlow
-│       ├── dk_cafe_logo.png       # Original official DK Cafe logo
-│       └── dk_cafe_logo_cropped.png # Tightly-cropped DK Cafe lockup logo
+│   │   ├── core/                  # api.js, config.js, state.js, theme.js, utils.js
+│   │   ├── modules/               # Feature modules (pos-*, accounts, audit, dashboard, inventory, navigation, predictive, products, receipt, reports, security-2fa, waste)
+│   │   ├── vendor/                # chart.umd.min.js (local Chart.js)
+│   │   └── app.js                 # Master bootstrap coordinator & event delegator
+│   └── images/                    # Brand logos & vector emblems
 ├── core/                          # Central Backend Logic & Database
-│   ├── auth.php                   # Authentication engine, RBAC checks, session security
-│   ├── db.php                     # PDO connection, request helpers & schema verification
-│   ├── excel_generator.py         # Enterprise 7-sheet openpyxl Excel workbook generator
+│   ├── api_bootstrap.php          # Shared API request bootstrapping helpers
+│   ├── audit.php                  # Audit log & fallback outbox subsystem
+│   ├── audit_metadata.php         # Metadata sanitization helpers
+│   ├── auth.php                   # Authentication engine, RBAC checks, CSRF & session security
+│   ├── csv.php                    # Formula-safe UTF-8 CSV formatting helper
+│   ├── db.php                     # PDO connection (auto-detects ports 3307/3306) & helpers
+│   ├── excel_generator.py         # Optional Python openpyxl workbook generator
+│   ├── xlsx_generator.php         # Native pure-PHP OpenXML (.xlsx) workbook generator (Sales, Predictive, Inventory)
+│   ├── legacy_excel_fallback.php  # Dependency-free CSV sales fallback exporter
+│   ├── predictive_csv_fallback.php# Dependency-free CSV predictive forecast exporter
+│   ├── predictive_engine.php      # Centralized predictive forecasting & recipe consumption engine
 │   ├── recipe_engine.php          # Centralized recipe profiles, cup sizes & deduction logic
-│   └── seed_2025_ml_data.php      # Calibrated 2025 historical dataset seeder for ML training
-├── database/                      # SQL Schemas & Canonical Seed Files
-│   ├── archive/                   # Historical database migrations
-│   └── schema.sql                 # Canonical baseline database schema & starter seed data (100% synced)
-├── docs/                          # Project Documentation & Release Changelogs
-│   ├── CHANGES_2026-10-26.txt     # Initial technical changelog
-│   ├── CHANGES_2026-11-06.txt     # Non-VAT model transition & UI expansion release
-│   ├── CHANGES_2026-11-09.txt     # Multi-sheet Excel (.xlsx) overhaul release
-│   ├── CHANGES_2026-11-11.txt     # Modular JS breakdown, empty states & full QA audit
-│   ├── CHANGES_2026-11-16.txt     # Predictive ML engine & Enterprise 7-sheet Excel overhaul
-│   └── SYSTEM_EXPANSION_SUGGESTIONS.txt # Architecture suggestions for academic courses
-├── ref_materials/                 # Official DK Cafe Menu & Inventory Reference Sheets
-├── tools/                         # Operational CLI Utilities
-│   ├── generate_canonical_schema.py # Automated DDL & seed extraction tool to sync schema.sql
-│   └── provision_user.php         # Out-of-band user account provisioning CLI
-├── uploads/                       # Product Imagery & Uploads
-│   └── products/                  # Consolidated high-res product photography
-├── index.php                      # Application Entry Point & Single-Screen Interface
-├── login.php                      # Secure Authentication Gateway
+│   ├── schema_migrations.php      # Idempotent schema upgrade checks (CLI / explicit migration)
+│   └── totp.php                   # RFC 6238 TOTP & AES-256-GCM 2FA secret protection
+├── database/                      # SQL Schemas, Migrations & Dataset Seeders
+│   ├── cafeflow_mock_data_realistic.sql # Realistic 2025-2026 DK Cafe mock dataset
+│   ├── schema.sql                 # Canonical baseline 16-table schema & starter seed data
+│   └── seed_dk_realistic_data.php # Generator script for realistic 2025-2026 data
+├── docs/                          # Project Documentation, Changelogs & Cloud Deployment Plans
+│   └── deployment/                # Vercel + Supabase readiness plan, checklist & maintenance
+├── tools/                         # Operational CLI Utilities & Test Suites (12 automated suites)
+├── uploads/products/              # Consolidated high-res product photography
+├── views/                         # Server-rendered layouts, workspaces & modal partials
+├── index.php                      # Application Entry Point & Main Interface
+├── login.php                      # Authentication Gateway
 ├── logout.php                     # Session Termination & Redirection
-└── README.md                      # Comprehensive System Guide & Documentation
+└── README.md                      # System Guide & Documentation
 ```
 
 ---
@@ -229,7 +191,7 @@ cafeflow_v5-1/
 In relational database systems, the **database schema** is the formal blueprint that defines the tables, columns, data types, default values, primary keys, unique constraints, foreign key relationships, and performance indexes.
 
 The canonical schema file ([`database/schema.sql`](database/schema.sql)) represents the **clean, "empty" initial state of the system**:
-- **Clean Relational Tables**: It establishes all 8 production tables (`inventory`, `menu_products`, `product_size_prices`, `product_ingredients`, `transactions`, `transaction_items`, `users`, `login_attempts`) with strict referential integrity.
+- **Clean Relational Tables**: It establishes all 16 core tables (`audit_logs`, `inventory`, `login_attempts`, `menu_products`, `order_ingredients`, `product_ingredients`, `product_size_prices`, `security_audit_log`, `transaction_items`, `transactions`, `two_factor_attempts`, `user_remember_tokens`, `user_sessions`, `users`, `waste_log`, `waste_report_summary`) with strict referential integrity.
 - **Pre-Configured Master Seed Data**: It populates the essential foundation required for the cafe to open immediately upon launch:
   * **62 Raw Inventory Items & Packaging**: Accurate units of measure (`g`, `ml`, `pcs`), baseline initial stock, and low-stock warning thresholds.
   * **42 Official DK Cafe Products**: Categorized menu catalog with calibrated single and multi-size prices, plus exact image asset paths under `uploads/products/`.
@@ -241,7 +203,7 @@ The canonical schema file ([`database/schema.sql`](database/schema.sql)) represe
 ### Strict Segregation of Live vs. Machine Learning Data (`is_mock`)
 To enable advanced time-series demand forecasting without corrupting financial audit integrity, the database enforces column-level segregation on the `transactions` table:
 - **`is_mock = 0` (Live Production Sales)**: Real orders processed by cashiers at the POS register. All official sales reports, accounting audits, and financial statements default strictly to live records.
-- **`is_mock = 1` (Synthetic Training Data)**: Simulated historical orders (e.g., the 7,521 transactions generated across 2025 via `core/seed_2025_ml_data.php`). These records incorporate realistic Philippine retail seasonality (Habagat rainy season, Tag-init summer surge, Quincena paydays, and Q4 holidays) to train the Holt-Winters predictive model.
+- **`is_mock = 1` (Realistic Mock Dataset)**: Simulated historical orders (e.g., the 2025–2026 realistic dataset seeded via `tools/import_mock_sql.php`). These records incorporate Philippine retail seasonality (Habagat rainy season, Tag-init summer surge, Quincena paydays, closed rest days, and Q4 holidays) to calibrate the predictive model.
 - **Index Optimization**: A dedicated index (`KEY idx_tx_is_mock (is_mock)`) guarantees millisecond query execution even across thousands of historical transactions.
 
 ### Entity-Relationship Diagram
@@ -369,7 +331,7 @@ erDiagram
 1. **Place Project in XAMPP Web Root**:
    Copy the project folder to your XAMPP `htdocs` directory:
    ```text
-   C:\xampp\htdocs\cafeflow_v5-1\
+   C:\xampp\htdocs\cafeflow\
    ```
 
 2. **Start Servers**:
@@ -380,25 +342,19 @@ erDiagram
    - Create a new database named `cafeflow` (Collation: `utf8mb4_unicode_ci`).
    - Click the **Import** tab, choose `database/schema.sql` from the project directory, and click **Import**.
    - *Result*: You will have a clean, initialized database with all 62 raw supplies, 42 menu products, 44 cup-size price records, 231 recipe mappings, 3 starter accounts, and 0 customer transactions.
-   - *Optional ML Training Dataset*: If you wish to populate the 2025 synthetic historical dataset (7,521 transactions) for exploring the Machine Learning engine, run:
+   - *Optional Realistic Mock Dataset (2025–2026)*: To load the calibrated mock transaction dataset for exploring Reports and Predictive Analytics, run:
      ```bash
-     php core/seed_2025_ml_data.php
+     php tools/import_mock_sql.php
      ```
 
 4. **Verify Configuration**:
-   Open `core/db.php`. Default settings connect to MySQL on `127.0.0.1:3306` with user `root` and an empty password. Adjust constants if your environment uses custom credentials:
-   ```php
-   if (!defined('DB_HOST')) define('DB_HOST', '127.0.0.1');
-   if (!defined('DB_NAME')) define('DB_NAME', 'cafeflow');
-   if (!defined('DB_USER')) define('DB_USER', 'root');
-   if (!defined('DB_PASS')) define('DB_PASS', '');
-   ```
+   Open `core/db.php`. Default settings connect to MySQL/MariaDB on `127.0.0.1` (auto-probing port `3307` and `3306`) with user `root` and an empty password, configurable via `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASS` environment variables.
 
 5. **Launch CafeFlow**:
-   - **On the Host PC**: Open `http://localhost/cafeflow_v5-1/login.php` in your browser.
+   - **On the Host PC**: Open `http://localhost/cafeflow/login.php` in your browser.
    - **On Tablets / Mobile (Same Local Wi-Fi)**:
      - Find the host PC's IP address by running `ipconfig` in Command Prompt (e.g. `192.168.1.100`).
-     - On the tablet browser, navigate to: `http://192.168.1.100/cafeflow_v5-1/login.php`
+     - On the tablet browser, navigate to: `http://192.168.1.100/cafeflow/login.php`
      - Select **"Add to Home Screen"** in your mobile browser to run CafeFlow as a clean, full-screen progressive web app.
 
 ---
@@ -463,20 +419,19 @@ Public self-registration is permanently disabled. CafeFlow operates strictly as 
    - Log restock deliveries by entering quantities added.
    - Perform periodic stock takes and enter reconciled counts.
    - Set warning alert thresholds (e.g., alert when 16oz cups drop below 50 pcs).
-   - Export standalone physical stock audits to Excel via **Export Excel**.
 
 ### 4. End-of-Day Sales Reporting & Accounting
 1. Open the **Sales Report** workspace.
 2. Select the desired period (**Today**, **Specific Date**, **7-Day Report**, **Specific Month**, or **Yearly Analytics**), or use the visual calendar drawer.
 3. Review total gross sales, completed order count, Cash vs. GCash breakdown, and top-selling items.
-4. Click **Export Excel (.xlsx)** to download the presentation-grade 7-worksheet master sales workbook (`DK_Cafe_Executive_Sales_*.xlsx`) for comprehensive financial audit and inventory reconciliation.
+4. Click **Export Excel (.xlsx)** to download the sales workbook (`.xlsx` via Python or CSV fallback via PHP).
 
 ### 5. Predictive Machine Learning Demand Forecasting
 1. Open the **Predictive Analytics** workspace via the topbar navigation or Manager Dashboard.
 2. Toggle between **Daily**, **7-Day**, **Specific Month**, and **Yearly** forecasting horizons.
-3. Review peak rush hours, recommended barista staffing allocations, and raw inventory reorder burn rates.
-4. Click **Recalculate Model** to instantly retrain the Holt-Winters parameters from recent transaction data.
-5. Click **Export Forecast (.xlsx)** to download the dedicated 7-sheet executive forecast workbook (`DK_Cafe_Executive_Predictive_Forecast_*.xlsx`).
+3. Review peak rush hours, peak operating days/months, product unit demand, and recipe-linked raw ingredient burn rates.
+4. Click **Recalculate** to refresh forecasts from the latest transaction data.
+5. Click **Export Forecast (.xlsx)** to download the predictive forecast workbook (`.xlsx` via Python or CSV fallback via PHP).
 
 ---
 

@@ -1,0 +1,28 @@
+CafeFlow POS — Predictive Engine Calibration, 2026 Realistic Dataset, DB Port Caching & Repository Cleanup
+Release Date: November 28, 2026 | Environment: PHP 8.2 / MariaDB / Apache (XAMPP) / Python 3 | Commits: d38a0af, cf3da74 | Status: Committed in Source Control
+
+================================================================================
+1. EXECUTIVE SUMMARY OF IMPLEMENTED ENHANCEMENTS
+================================================================================
+This release calibrated the predictive analytics model against the realistic 2025–2026 transaction dataset, added a dependency-free predictive CSV export fallback, eliminated repeated database port probe timeouts during HTTP requests, and removed local reference/deployment folders from Git tracking while preserving them locally.
+
+• Predictive Calibration, CSV Fallback & DB Boot Optimization (commit d38a0af):
+  - Refactored `core/predictive_engine.php` (+381/-? lines) and `assets/js/modules/predictive.js` / `predictive.css` / `reports.js` / `dashboard.js` to calibrate multi-month seasonality and handle calibrated 2026 transaction data cleanly (`database/cafeflow_mock_data_realistic.sql`, `database/seed_dk_realistic_data.php`, `tools/import_mock_sql.php`, `tools/test_predictive_suite.php`).
+  - Added `core/predictive_csv_fallback.php` (136 lines) and wired predictive export routing in `api/export_excel.php` and `core/excel_generator.py`.
+  - Optimized `core/db.php` and `tools/generate_canonical_schema.py` so DB port detection caches the working port (`cafeflow_db_port.cache`) and API endpoints include clean bootstrapping (`api/accounts_api.php`, `audit_api.php`, `fetch_queue.php`, `inventory_api.php`, `predictive_api.php`, `products_api.php`, `report.php`, `transactions_api.php`, `waste_api.php`).
+
+• Repository Hygiene & Gitignore Rules (commit cf3da74):
+  - Removed tracked `ref_materials/` assets (5 images + `.docx` spec) and `cloudflare_deploy/` (`Cloudflare_Deploy.bat`, `cloudflare_deploy.py`) from the Git index while retaining local files on disk, and ignored both paths in `.gitignore`.
+
+================================================================================
+2. DETAILED FILE-BY-FILE CODE CHANGES (SOURCE CONTROL)
+================================================================================
+
+1. Predictive Engine & Exports (`core/predictive_engine.php`, `core/predictive_csv_fallback.php`, `api/export_excel.php`, `core/excel_generator.py`, `assets/js/modules/predictive.js`, `assets/css/predictive.css`):
+   - Calibrated forecast logic and added `core/predictive_csv_fallback.php` for PHP-only fallback exports.
+
+2. Database & APIs (`core/db.php`, `core/auth.php`, `core/recipe_engine.php`, `api/*.php`, `database/cafeflow_mock_data_realistic.sql`, `database/seed_dk_realistic_data.php`):
+   - Cached working MySQL/MariaDB port in `core/db.php`, seeded calibrated 2026 mock data, and updated API bootstrap headers across 10 endpoints.
+
+3. Git Tracking & Ignore Cleanup (`.gitignore`, `ref_materials/*`, `cloudflare_deploy/*`):
+   - Untracked local reference images/docs and Cloudflare deployment scripts via `.gitignore`.

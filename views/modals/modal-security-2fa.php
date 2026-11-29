@@ -21,7 +21,7 @@
         <div id="sec2faStatusView">
           <div id="sec2faStatusCard" style="background: var(--cream); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 20px;">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-              <span style="font-size: 14px; font-weight: 800; color: var(--espresso);">2FA Status</span>
+              <span style="font-size: 14px; font-weight: 800; color: var(--ink);">2FA Status</span>
               <span id="sec2faStatusBadge" class="status-badge" style="font-size: 12px;">--</span>
             </div>
             <p id="sec2faStatusDesc" style="font-size: 13.5px; color: var(--ink-mid); margin: 0; line-height: 1.45;"></p>
@@ -37,7 +37,7 @@
 
           <!-- Actions when Enabled -->
           <div id="sec2faEnabledActions" hidden style="display: flex; flex-direction: column; gap: 10px;">
-            <button type="button" class="btn" id="openRegenCodesBtn" style="width: 100%; height: 42px; background: var(--parchment-mid); color: var(--espresso); font-weight: 700; border: 1.5px solid var(--line);">
+            <button type="button" class="btn" id="openRegenCodesBtn" style="width: 100%; height: 42px; background: var(--parchment-mid); color: var(--ink); font-weight: 700; border: 1.5px solid var(--line);">
               Regenerate Recovery Codes
             </button>
             <button type="button" class="btn" id="openDisable2faBtn" style="width: 100%; height: 42px; background: var(--red-light); color: var(--red); font-weight: 700; border: 1.5px solid rgba(184,50,38,0.2);">
@@ -50,14 +50,14 @@
         <div id="sec2faEnrollView" hidden>
           <!-- Step 1: Password Check to Start -->
           <div id="sec2faEnrollStepPassword">
-            <h3 style="font-size: 16px; margin: 0 0 8px; color: var(--espresso);">Verify Your Password</h3>
+            <h3 style="font-size: 16px; margin: 0 0 8px; color: var(--ink);">Verify Your Password</h3>
             <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">Please confirm your current password to begin 2FA setup.</p>
             <form id="sec2faPasswordForm" novalidate>
               <div style="margin-bottom: 16px;">
                 <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
                 <div class="pass-input-wrap">
                   <input type="password" id="sec2faCurrentPass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
-                  <button type="button" class="btn-toggle-pass" data-target="sec2faCurrentPass" tabindex="-1">👁️</button>
+                  <button type="button" class="btn-toggle-pass" data-target="sec2faCurrentPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
                 </div>
               </div>
               <p class="form-error" id="sec2faPassError" hidden style="color: var(--red); font-size: 13px; margin: 0 0 14px;"></p>
@@ -70,7 +70,7 @@
 
           <!-- Step 2: Show Setup Key & Verification Input -->
           <div id="sec2faEnrollStepKey" hidden>
-            <h3 style="font-size: 16px; margin: 0 0 6px; color: var(--espresso);">Connect Google Authenticator</h3>
+            <h3 style="font-size: 16px; margin: 0 0 6px; color: var(--ink);">Connect Google Authenticator</h3>
             <p style="font-size: 12.5px; color: var(--muted); margin: 0 0 12px; line-height: 1.4;">
               1. Open Google Authenticator on your mobile device.<br>
               2. Tap <strong>+</strong> and choose <strong>Enter a setup key</strong>.<br>
@@ -101,7 +101,7 @@
             <div class="auth-alert success" style="margin-bottom: 14px;">
               <span>✓ Two-Factor Authentication is now active!</span>
             </div>
-            <h3 style="font-size: 15px; margin: 0 0 6px; color: var(--espresso);">Emergency Recovery Codes</h3>
+            <h3 style="font-size: 15px; margin: 0 0 6px; color: var(--ink);">Emergency Recovery Codes</h3>
             <p style="font-size: 12.5px; color: var(--muted); margin: 0 0 12px; line-height: 1.4;">
               Save these recovery codes immediately. If you lose access to your phone, each code can be used once to sign in.
             </p>
@@ -129,7 +129,7 @@
               <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
               <div class="pass-input-wrap">
                 <input type="password" id="sec2faDisablePass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
-                <button type="button" class="btn-toggle-pass" data-target="sec2faDisablePass" tabindex="-1">👁️</button>
+                <button type="button" class="btn-toggle-pass" data-target="sec2faDisablePass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </div>
             <div style="margin-bottom: 16px;">
@@ -146,14 +146,14 @@
 
         <!-- Regenerate Recovery Codes Sheet / View -->
         <div id="sec2faRegenView" hidden>
-          <h3 style="font-size: 16px; margin: 0 0 8px; color: var(--espresso);">Regenerate Emergency Recovery Codes</h3>
+          <h3 style="font-size: 16px; margin: 0 0 8px; color: var(--ink);">Regenerate Emergency Recovery Codes</h3>
           <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">This will invalidate all current recovery codes and generate 8 new codes. Enter your password and current 6-digit code to confirm:</p>
           <form id="sec2faRegenForm" novalidate>
             <div style="margin-bottom: 14px;">
               <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
               <div class="pass-input-wrap">
                 <input type="password" id="sec2faRegenPass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
-                <button type="button" class="btn-toggle-pass" data-target="sec2faRegenPass" tabindex="-1">👁️</button>
+                <button type="button" class="btn-toggle-pass" data-target="sec2faRegenPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </div>
             <div style="margin-bottom: 16px;">

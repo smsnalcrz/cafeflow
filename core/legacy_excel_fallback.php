@@ -14,7 +14,7 @@ require_role(['barista', 'manager']);
 $pdo = isset($pdo) && ($pdo instanceof PDO) ? $pdo : db();
 $tz = isset($tz) && ($tz instanceof DateTimeZone) ? $tz : new DateTimeZone('Asia/Manila');
 
-// 1. Resolve Date Range
+// 1. Resolve Date Range (Unified POS ledger)
 $startStr = null;
 $endStr = null;
 
@@ -24,7 +24,7 @@ if (!empty($allParam)) {
     $rangeLabel = "All Available Transactions";
     $fileSuffix = "All_" . date('Ymd_His');
 } elseif (!empty($startParam) && !empty($endParam) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startParam) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endParam)) {
-    $whereSql = "WHERE `timestamp` >= :start AND `timestamp` < :end";
+    $whereSql = "WHERE t.`timestamp` >= :start AND t.`timestamp` < :end";
     $params = [
         ':start' => $startParam . ' 00:00:00',
         ':end'   => (new DateTimeImmutable($endParam, $tz))->modify('+1 day')->format('Y-m-d 00:00:00'),
@@ -32,7 +32,7 @@ if (!empty($allParam)) {
     $rangeLabel = "$startParam to $endParam";
     $fileSuffix = $startParam . '_to_' . $endParam;
 } elseif (!empty($dateParam) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateParam)) {
-    $whereSql = "WHERE `timestamp` >= :start AND `timestamp` < :end";
+    $whereSql = "WHERE t.`timestamp` >= :start AND t.`timestamp` < :end";
     $params = [
         ':start' => $dateParam . ' 00:00:00',
         ':end'   => (new DateTimeImmutable($dateParam, $tz))->modify('+1 day')->format('Y-m-d 00:00:00'),
@@ -41,7 +41,7 @@ if (!empty($allParam)) {
     $fileSuffix = $dateParam;
 } else {
     $today = (new DateTimeImmutable('today', $tz))->format('Y-m-d');
-    $whereSql = "WHERE `timestamp` >= :start AND `timestamp` < :end";
+    $whereSql = "WHERE t.`timestamp` >= :start AND t.`timestamp` < :end";
     $params = [
         ':start' => $today . ' 00:00:00',
         ':end'   => (new DateTimeImmutable($today, $tz))->modify('+1 day')->format('Y-m-d 00:00:00'),

@@ -21,7 +21,7 @@ window.CafeFlow = window.CafeFlow || {};
       const [accData, invData, repData] = await Promise.all([
         api('accounts_api.php'),
         api('inventory_api.php'),
-        api('report.php?range=date&date=' + encodeURIComponent(todayIso) + '&include_mock=1')
+        api('report.php?range=date&date=' + encodeURIComponent(todayIso))
       ]);
 
       const userCountEl = $('#mgrCardUserCount');

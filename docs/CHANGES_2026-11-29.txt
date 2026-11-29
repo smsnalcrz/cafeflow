@@ -1,0 +1,52 @@
+CafeFlow POS — Security Hardening (.htaccess), Account Management UI Fixes, Documentation Sync, Native Pure-PHP .xlsx Export & Unified Sales Ledger
+Release Date: November 29, 2026 | Environment: PHP 8.2 / MariaDB / Apache (XAMPP) / Vanilla JS ES Modules | Status: Ready for Commit & Verified (12/12 Test Suites Pass)
+
+================================================================================
+1. EXECUTIVE SUMMARY OF IMPLEMENTED ENHANCEMENTS
+================================================================================
+This release hardens Apache HTTP access controls for internal server directories, overhauls Account Management modal UI/event handling, synchronizes documentation and deployment plans, standardizes reports exclusively on pure-PHP native OpenXML `.xlsx` downloads (removing Print / PDF buttons), and removes the Live-vs-Mock dataset toggle and segregation so all recorded transactions form one unified ledger.
+
+• Apache Directory Access Hardening (`.htaccess`, `core/.htaccess`, `views/.htaccess`, `docs/.htaccess`, `tools/.htaccess`):
+  - Added root `.htaccess` security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, dotfile protection, and `Options -Indexes`).
+  - Blocked direct HTTP web access (`Require all denied` / `Deny from all`) to `core/`, `views/`, `docs/`, and `tools/` while keeping `api/`, `assets/`, `index.php`, `login.php`, and `logout.php` routable.
+
+• Account Management UI & Auth Modal Overhaul (`views/modals/modal-accounts.php`, `views/modals/modal-security-2fa.php`, `assets/js/modules/accounts.js`, `assets/js/app.js`, `assets/css/auth.css`):
+  - Fixed duplicated event bindings in `assets/js/modules/accounts.js` (removed top-level duplicate listeners outside `initAccountEvents()`), fixed active-manager last-account guard (`activeManagersCount <= 1`), and added an `Inactive` filter tab (`data-filter="inactive"`).
+  - Replaced emoji password toggles (`👁️` / `🙈`) across Account and 2FA modals with accessible inline SVG eye icons and consolidated toggle behavior into one handler in `assets/js/app.js`.
+  - Styled 2FA status pills via semantic CSS classes (`.twofa-badge.enabled`, `.re-enroll`, `.disabled`), fixed dark-mode contrast (`--ink` instead of `--espresso`), and synced 2FA reset state handling in `assets/css/auth.css`.
+
+• Documentation Sync & Deployment Plan Organization (`README.md`, `docs/deployment/`):
+  - Updated `README.md` to reflect the componentized `views/` & `core/` architecture, Pure-PHP `.xlsx` exporter + CSV fallbacks, calibrated seasonal predictive model, dark/light theme system, and 12 automated test suites.
+  - Organized `vercel_supabase_deployment_plan.md` and `vercel_supabase_checklist_and_maintenance.md` inside `docs/deployment/`.
+
+• Native Pure-PHP OpenXML (.xlsx) Export & Print/PDF Removal (`core/xlsx_generator.php`, `api/export_excel.php`, `views/workspaces/modal-reports.php`, `assets/js/modules/reports.js`, `assets/css/reports.css`):
+  - Built `core/xlsx_generator.php` using PHP `ZipArchive` + XML writers to natively generate styled multi-sheet `.xlsx` workbooks directly from live PHP models for Sales Audit (`cafeflow_export_sales_xlsx`), Predictive Forecasts (`cafeflow_export_predictive_xlsx`), and Raw Inventory (`cafeflow_export_inventory_xlsx`), eliminating Python dependency failures in XAMPP.
+  - Removed Print / PDF buttons (`#repPrintBtn`, `printReportPdf()`) and `@media print` hide rules for Print buttons from Sales Report while preserving POS thermal receipt printing (`assets/js/modules/receipt.js`, `assets/css/print.css`).
+
+• Unified Sales Ledger (Removed Live-vs-Mock Toggle & Isolation Logic):
+  - Removed the `#reportDatasetSeg` (`All Data (Mock + Real)` / `Live Only`) UI toggle from `views/workspaces/modal-reports.php`, `assets/js/modules/reports.js`, and `assets/css/reports.css`.
+  - Removed `include_mock` filtering and `"Mock Dataset"` / `"Live POS Only"` banners across `api/report.php`, `api/transactions_api.php`, `api/waste_api.php`, `api/export_excel.php`, `assets/js/modules/dashboard.js`, `core/xlsx_generator.php`, and `core/legacy_excel_fallback.php` so the full multi-year dataset displays seamlessly everywhere (`Source` column uniformly outputs `'POS Order'`).
+
+• Automated Test Isolation & Verification (`tools/test_forgot_password_suite.php`, `tools/test_reports_suite.php`, `tools/test_bug_hunt_fixes.php`):
+  - Isolated `test_forgot_password_suite.php` onto a disposable test manager account (`test_forgot_2fa_mgr`) instead of mutating live accounts.
+  - Updated `test_reports_suite.php` sub-process JSON extraction to tolerate PHP CLI startup warnings, and updated `test_bug_hunt_fixes.php` to assert unified report totals (`orders === real_orders + mock_orders`).
+  - Verified 12/12 test suites passing (`php tools/run_all_suites.php` -> `ALL 12 TEST SUITES PASSED 100%!`).
+
+================================================================================
+2. DETAILED FILE-BY-FILE CODE CHANGES (SOURCE CONTROL)
+================================================================================
+
+1. Apache Security Rules (`.htaccess`, `core/.htaccess`, `views/.htaccess`, `docs/.htaccess`, `tools/.htaccess`):
+   - Added security headers, directory listing disablement, and HTTP denial on internal backend/template/docs/test folders.
+
+2. Account & 2FA UI (`views/modals/modal-accounts.php`, `views/modals/modal-security-2fa.php`, `assets/js/modules/accounts.js`, `assets/js/app.js`, `assets/css/auth.css`):
+   - Added `Inactive` filter tab, SVG password visibility toggles, CSS `.twofa-badge` styling, dark-theme contrast fixes, and deduplicated JS listeners.
+
+3. Documentation & Migration Planning (`README.md`, `docs/deployment/vercel_supabase_deployment_plan.md`, `docs/deployment/vercel_supabase_checklist_and_maintenance.md`):
+   - Synchronized architecture/feature inventory and archived Vercel + Supabase deployment docs into `docs/deployment/`.
+
+4. Exports & Unified Ledger (`core/xlsx_generator.php`, `core/legacy_excel_fallback.php`, `api/export_excel.php`, `api/report.php`, `api/transactions_api.php`, `api/waste_api.php`, `views/workspaces/modal-reports.php`, `assets/js/modules/reports.js`, `assets/js/modules/dashboard.js`, `assets/css/reports.css`):
+   - Added native Pure-PHP `.xlsx` generation, removed Sales Report Print/PDF UI, and unified all sales/waste/export queries without Live-vs-Mock segregation.
+
+5. Automated Tests (`tools/test_forgot_password_suite.php`, `tools/test_reports_suite.php`, `tools/test_bug_hunt_fixes.php`):
+   - Isolated forgot-password test user creation, hardened CLI JSON parsing, and aligned report assertions to unified dataset behavior.

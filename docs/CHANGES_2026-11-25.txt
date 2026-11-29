@@ -1,0 +1,39 @@
+CafeFlow POS — Remember Me 24h Auth, Audit Resilience Outbox, Barista Waste Access, Predictive v3.0 & Full System Componentization
+Release Date: November 25, 2026 | Environment: PHP 8.2 / MariaDB / Apache (XAMPP) / Vanilla JS ES Modules / Chart.js 4.4.4 | Commits: 1e7ea17..863713a | Status: Committed in Source Control
+
+================================================================================
+1. EXECUTIVE SUMMARY OF IMPLEMENTED ENHANCEMENTS
+================================================================================
+This release delivered fault-tolerant audit logging, 24-hour trusted-device Remember Me authentication, Barista-accessible Waste Reports with dark-mode contrast fixes, a micro-scale realistic DK Cafe mock dataset with streaming SQL importer, Predictive Analytics v3.0 overhaul, and full modular decomposition of monolithic views (`index.php`, `login.php`, `core/db.php`) into clean `views/` and `core/` partials.
+
+• Audit Resilience Outbox, Mock Guard & Enriched Attribution (commits 1e7ea17, cc00b64):
+  - Added outbox fallback file resilience (`core/audit.php`, `tools/migrate.php`, `tools/test_audit_resilience_and_mock_guard.php`) and enriched attribution across `audit_api.php`, `inventory_api.php`, `waste_api.php`, `report.php`, and `transactions_api.php`.
+
+• Remember Me Persistent Auth & 24h Trusted Terminal 2FA Bypass (commits 14f0073, 2238ceb, 8ee7c73):
+  - Added `database/migrations/006_user_remember_tokens.sql`, rotating remember-me token support in `core/auth.php` / `api/auth_api.php` / `api/2fa_api.php` / `accounts_api.php` / `login.php`, 24-hour trusted device preservation across logout, and `tools/test_remember_me_suite.php`.
+
+• Barista Waste Access & Dark-Mode Waste Contrast (commits 2fc4f74, 9722f65, c9c94c0):
+  - Enabled Barista role access to `Waste Reports` navigation (`navigation.js`, `api/waste_api.php`, `index.php` modal rendering) and updated `assets/css/waste.css` and `waste.js` for dark-mode contrast and combobox theming.
+
+• Realistic Micro-Scale Dataset, Streaming Importer & Reports Mode Toggle (commits 74d7c69, 897a620, 3c32549):
+  - Added `database/seed_dk_realistic_data.php` and `database/cafeflow_mock_data_realistic.sql`, upgraded `tools/import_mock_sql.php` to stream statements safely without hitting `max_allowed_packet`, and temporarily added dataset display controls to Reports.
+
+• Predictive Analytics v3.0 Overhaul & Legacy Cleanup (commit adf768e):
+  - Built `core/predictive_engine.php` (1,375 lines), overhauled `api/predictive_api.php`, `assets/js/modules/predictive.js`, and `assets/css/predictive.css` with unified Expected vs. Actual charts, updated `core/excel_generator.py` and `api/export_excel.php`, removed obsolete backups/seeders (`core/seed_*.php`, `database/backup_*.sql`, `cafeflow_mock_data_1_year.sql`), and added `tools/run_all_suites.php` + `tools/test_predictive_suite.php`.
+
+• Full System Componentization & Light-Mode Tooltip Fix (commits a7a6921, 863713a):
+  - Extracted monolithic markup and inline JS/CSS out of `index.php` (-1,627 lines), `login.php` (-1,480 lines), and `core/db.php` (-495 lines) into `core/api_bootstrap.php`, `core/schema_migrations.php`, `assets/css/analytics-common.css`, `assets/css/login.css`, `assets/js/modules/auth-login.js`, `views/layouts/*`, `views/modals/*`, and `views/workspaces/*`.
+  - Fixed light-mode chart tooltip contrast (`predictive.js`, `reports.js`) and added Cloudflare deploy utility (later untracked on Nov 28).
+
+================================================================================
+2. DETAILED FILE-BY-FILE CODE CHANGES (SOURCE CONTROL)
+================================================================================
+
+1. Modular Views & Core Refactoring (`views/layouts/`, `views/modals/`, `views/workspaces/`, `core/api_bootstrap.php`, `core/schema_migrations.php`):
+   - Split layouts (`head.php`, `topbar.php`, `footer.php`), modals (`modal-accounts.php`, `modal-inventory.php`, `modal-pos-dialogs.php`, `modal-product.php`, `modal-security-2fa.php`), and workspaces (`dashboard.php`, `pos.php`, `modal-audit.php`, `modal-predictive.php`, `modal-reports.php`, `modal-waste.php`) out of `index.php`, and moved DDL migrations into `core/schema_migrations.php`.
+
+2. Predictive Engine & Data Pipeline (`core/predictive_engine.php`, `api/predictive_api.php`, `assets/js/modules/predictive.js`, `database/seed_dk_realistic_data.php`, `database/cafeflow_mock_data_realistic.sql`, `tools/import_mock_sql.php`, `tools/run_all_suites.php`, `tools/test_predictive_suite.php`):
+   - Delivered unified expected-vs-actual forecasts, micro-scale 2025/2026 cafe dataset, and master test runner.
+
+3. Auth, Waste & Security (`core/auth.php`, `core/audit.php`, `api/auth_api.php`, `api/waste_api.php`, `assets/css/login.css`, `assets/css/waste.css`, `assets/js/modules/auth-login.js`, `tools/test_remember_me_suite.php`, `tools/test_audit_resilience_and_mock_guard.php`):
+   - Delivered 24h Remember Me token rotation, audit outbox resilience, Barista waste access, and extracted login UI module.

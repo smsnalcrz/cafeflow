@@ -99,9 +99,10 @@ function runSubApi(string $url, string $role = 'manager'): array {
     ';
     $tmpFile = __DIR__ . '/temp_api_test.php';
     file_put_contents($tmpFile, "<?php\n" . $code);
-    $out = shell_exec('php ' . escapeshellarg($tmpFile) . ' 2>&1');
+    $out = (string) shell_exec('php ' . escapeshellarg($tmpFile) . ' 2>&1');
     @unlink($tmpFile);
-    $json = json_decode((string)$out, true);
+    $pos = strpos($out, '{');
+    $json = ($pos !== false) ? json_decode(substr($out, $pos), true) : json_decode($out, true);
     return is_array($json) ? $json : ['raw' => $out];
 }
 

@@ -1,0 +1,42 @@
+CafeFlow POS — Comprehensive Audit Log Engine, Phase 1 Security Hardening, Atomic Checkout Concurrency & Order Cancellation Reasons
+Release Date: November 24, 2026 | Environment: PHP 8.2 / MariaDB / Apache (XAMPP) / Python 3 (openpyxl) | Commits: 1d7070e..353c02c | Status: Committed in Source Control
+
+================================================================================
+1. EXECUTIVE SUMMARY OF IMPLEMENTED ENHANCEMENTS
+================================================================================
+This release resolved post-refactor bug hunt issues, introduced a full database-backed Audit Log & Session Lifecycle subsystem (with Phase 1 hardening for correlation isolation, formula-injection sanitization, nested metadata scrubbing, and session revocation), hardened atomic POS checkout concurrency and strict variant pricing, and added structured order cancellation reasons routing spillage/waste separately from stock restoration.
+
+• Bug Hunt Resolutions & Legacy CSV Fallback (commit 1d7070e):
+  - Fixed mock data aggregation checks, unit conversions (`api/manual_waste.php`), report/waste edge cases, and created dependency-free `core/legacy_excel_fallback.php` (174 lines) alongside `tools/test_bug_hunt_fixes.php` (150 lines).
+
+• Audit Log Engine & Session Lifecycle Tracking (commits ed75862, 7c670e0, 042fc17):
+  - Created `database/migrations/004_create_audit_tables.sql`, `core/audit.php`, `api/audit_api.php` (350 lines), `api/audit_beacon.php`, `api/heartbeat.php`, `assets/js/modules/audit.js` (384 lines), and `assets/css/audit.css`.
+  - Instrumented accounts, products, inventory, checkout, order completion/cancellation, and manual waste APIs with structured audit events, plus `tools/test_audit_suite.php` (386 lines).
+  - Broke infinite recursion between `current_user()` and `logout_user()` on expired sessions (`7c670e0`), refined audit modal styling, and scoped Audit Log access strictly to the Manager profile dropdown (`042fc17`).
+
+• Phase 1 Audit Review Hardening & Security Fixes (commits b5956aa, a61078a, c8c04ec, df7af8e, 4896a80, 6f4bd87, 8fbc192, 6ef292a):
+  - Separated audit session correlation tokens from PHP authentication session IDs and added `tools/migrate_audit_sessions.php` (`b5956aa`).
+  - Added `core/csv.php` and formula-safe text prefixing/escaping across CSV exports and `core/excel_generator.py` (`a61078a`).
+  - Synchronized audit UI filters, pagination, and rendered table results (`c8c04ec`).
+  - Created `core/audit_metadata.php` to recursively sanitize nested metadata across live audit stores, beacons, and historical migrations (`df7af8e`).
+  - Enforced server-side audit session revocation checks in `api/heartbeat.php` and `core/auth.php`, and documented offline setup in `README.md` (`4896a80`).
+
+• Atomic POS Checkout Concurrency, Strict Variant Pricing & Cancellation Reasons (commits 1233516, 6042a05, 45b2eb1, 353c02c):
+  - Added `database/migrations/005_order_concurrency_and_inventory.sql` and hardened `api/checkout.php`, `api/complete_order.php`, `api/cancel_order.php`, and `pos-cart.js` with database transaction locking, idempotency protection, server-enforced cup-size variant pricing, and void-vs-waste separation (`1233516`), initializing `$pdo` prior to idempotency lookup plus `tools/test_checkout_e2e.php` (`6042a05`).
+  - Added cancellation reason selection dropdown and dynamic spillage/waste vs. stock restoration logic in `api/cancel_order.php`, `assets/js/modules/pos-queue.js`, and `index.php`, plus `tools/test_cancel_reasons.php` (`45b2eb1`, `353c02c`).
+
+================================================================================
+2. DETAILED FILE-BY-FILE CODE CHANGES (SOURCE CONTROL)
+================================================================================
+
+1. Audit Subsystem (`core/audit.php`, `core/audit_metadata.php`, `core/csv.php`, `api/audit_api.php`, `api/audit_beacon.php`, `api/heartbeat.php`, `assets/js/modules/audit.js`, `assets/css/audit.css`):
+   - Implemented audit tables, heartbeat & unload beacons, CSV/XLSX formula protection, metadata recursive sanitization, session revocation enforcement, and filter/pagination sync.
+
+2. POS Order Lifecycle & Concurrency (`api/checkout.php`, `api/complete_order.php`, `api/cancel_order.php`, `assets/js/modules/pos-cart.js`, `pos-queue.js`, `index.php`):
+   - Added row locking, idempotency keys, variant price validation, cancellation reasons dropdown, and clean void-vs-spillage stock accounting.
+
+3. Core Auth, Database & Exports (`core/auth.php`, `core/db.php`, `core/excel_generator.py`, `core/legacy_excel_fallback.php`, `database/schema.sql`, `database/migrations/004_*.sql`, `005_*.sql`):
+   - Fixed expired-session recursion, added migration scripts, and secured `database/.htaccess`.
+
+4. Automated Test Suites (`tools/test_audit_suite.php`, `test_bug_hunt_fixes.php`, `test_checkout_e2e.php`, `test_security_and_edge_cases.php`, `test_cancel_reasons.php`, `migrate_audit_sessions.php`):
+   - Expanded automated verification covering audit resilience, formula sanitization, checkout E2E concurrency, and cancellation reason routing.

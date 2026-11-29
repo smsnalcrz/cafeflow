@@ -104,11 +104,91 @@ if ($allParam) {
 }
 
 $tempFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cf_xlsx_' . uniqid() . '.xlsx';
+
+// Explicit CSV fallback option (?legacy=1)
+if (!empty($_GET['legacy'])) {
+    if ($typeParam === 'predictive') {
+        require_once __DIR__ . '/../core/predictive_csv_fallback.php';
+        exit;
+    }
+    require_once __DIR__ . '/../core/legacy_excel_fallback.php';
+    exit;
+}
+
+// Prepare download filename
+if ($typeParam === 'inventory') {
+    $filename = 'DK_Cafe_Inventory_Stock_Report_' . date('Ymd_His') . '.xlsx';
+} elseif ($typeParam === 'predictive') {
+    $filename = 'DK_Cafe_Executive_Predictive_Forecast_' . $filenameSuffix . '.xlsx';
+} else {
+    $filename = 'DK_Cafe_Executive_Sales_Audit_' . $filenameSuffix . '.xlsx';
+}
+
+// Primary engine: Pure-PHP native OpenXML (.xlsx) workbook aligned with live PHP models
+if (class_exists('ZipArchive')) {
+    try {
+        require_once __DIR__ . '/../core/xlsx_generator.php';
+        release_session_lock();
+
+        if ($typeParam === 'inventory') {
+            cafeflow_export_inventory_xlsx($pdo, $tempFile);
+        } elseif ($typeParam === 'predictive') {
+            $predMode = strtolower(trim((string) ($_GET['mode'] ?? '')));
+            if (!in_array($predMode, ['daily', '7days', 'month', 'year'], true)) {
+                if (!empty($_GET['date']) && !$startParam) {
+                    $predMode = 'daily';
+                } elseif ($startParam && $endParam) {
+                    $spanDays = (int) (new DateTimeImmutable($startParam))->diff(new DateTimeImmutable($endParam))->format('%a') + 1;
+                    $predMode = $spanDays <= 7 ? '7days' : ($spanDays <= 31 ? 'month' : 'year');
+                } else {
+                    $predMode = 'daily';
+                }
+            }
+            $predParams = $_GET;
+            if ($predMode === '7days' && empty($predParams['start_date']) && $startParam) {
+                $predParams['start_date'] = $startParam;
+            }
+            if ($predMode === 'month' && empty($predParams['month']) && $startParam) {
+                $predParams['month'] = substr($startParam, 0, 7);
+            }
+            if ($predMode === 'year' && empty($predParams['year']) && $startParam) {
+                $predParams['year'] = (int) substr($startParam, 0, 4);
+            }
+            cafeflow_export_predictive_xlsx($pdo, $tempFile, $predMode, $predParams);
+        } else {
+            cafeflow_export_sales_xlsx($pdo, $tempFile, [
+                'all'          => $allParam,
+                'start'        => $startParam,
+                'end'          => $endParam,
+                'date'         => $dateParam,
+                'include_mock' => true,
+            ]);
+        }
+
+        if (file_exists($tempFile) && filesize($tempFile) > 0) {
+            if (!headers_sent()) {
+                header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                header('Content-Disposition: attachment; filename="' . $filename . '"');
+                header('Content-Length: ' . filesize($tempFile));
+                header('Cache-Control: max-age=0, no-cache, must-revalidate');
+                header('Pragma: public');
+            }
+            readfile($tempFile);
+            @unlink($tempFile);
+            exit;
+        }
+    } catch (Throwable $xlsxErr) {
+        error_log('[CafeFlow Native XLSX Export] ' . $xlsxErr->getMessage());
+        if (file_exists($tempFile)) {
+            @unlink($tempFile);
+        }
+    }
+}
+
 $cliArgs = escapeshellarg($scriptPath) . ' --output ' . escapeshellarg($tempFile);
 
 if ($typeParam === 'inventory') {
     $cliArgs .= ' --type inventory';
-    $filename = 'DK_Cafe_Inventory_Stock_Report_' . date('Ymd_His') . '.xlsx';
 } elseif ($typeParam === 'predictive') {
     $cliArgs .= ' --type predictive';
     if ($allParam) {
@@ -122,7 +202,6 @@ if ($typeParam === 'inventory') {
     }
     // Predictive models calibrate from the full historical operating baseline
     $cliArgs .= ' --include-mock';
-    $filename = 'DK_Cafe_Executive_Predictive_Forecast_' . $filenameSuffix . '.xlsx';
 } else {
     // Default: Sales Audit & Management Workbook (all 7 sheets)
     $cliArgs .= ' --type sales';
@@ -133,10 +212,7 @@ if ($typeParam === 'inventory') {
     } elseif ($dateParam) {
         $cliArgs .= ' --date ' . escapeshellarg($dateParam);
     }
-    if (!isset($_GET['include_mock']) || ($_GET['include_mock'] !== '0' && $_GET['include_mock'] !== 'false')) {
-        $cliArgs .= ' --include-mock';
-    }
-    $filename = 'DK_Cafe_Executive_Sales_Audit_' . $filenameSuffix . '.xlsx';
+    $cliArgs .= ' --include-mock';
 }
 
 $pythonBin = get_python_binary();
@@ -169,10 +245,8 @@ if (!empty($_GET['legacy']) || $returnCode !== 0) {
         require_once __DIR__ . '/../core/predictive_csv_fallback.php';
         exit;
     }
-    if (!empty($_GET['legacy'])) {
-        require_once __DIR__ . '/../core/legacy_excel_fallback.php';
-        exit;
-    }
+    require_once __DIR__ . '/../core/legacy_excel_fallback.php';
+    exit;
 }
 
 // Return clean, informative error instead of silently outputting a crippled 1-sheet file
