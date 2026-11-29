@@ -78,7 +78,7 @@ if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$year
 } elseif ($period === 'monthly' || $monthParam) {
     $period = 'monthly';
     $rawMonth = $monthParam ?? $dateParam ?? $startParam;
-    if ($rawMonth && preg_match('/^(\d{4})-(\d{2})/', (string)$rawMonth, $m)) {
+    if ($rawMonth && is_string($rawMonth) && preg_match('/^(\d{4})-(\d{2})$/', $rawMonth, $m)) {
         $rawYear = (int)$m[1];
         $rawMonthNum = (int)$m[2];
         if ($rawYear < 2000 || $rawYear > 2100 || $rawMonthNum < 1 || $rawMonthNum > 12) {
@@ -172,11 +172,12 @@ if ($userId !== null) {
 }
 if ($search !== '') {
     $exactId = (int) preg_replace('/\D/', '', $search);
+    $ilike = db_ilike($pdo);
     if ($exactId > 0) {
-        $wasteWhere[] = '(wl.product_name LIKE :search OR wl.item_name LIKE :search OR wl.reason LIKE :search OR wl.transaction_id = :search_exact)';
+        $wasteWhere[] = "(wl.product_name {$ilike} :search OR wl.item_name {$ilike} :search OR wl.reason {$ilike} :search OR wl.transaction_id = :search_exact)";
         $wasteParams[':search_exact'] = $exactId;
     } else {
-        $wasteWhere[] = '(wl.product_name LIKE :search OR wl.item_name LIKE :search OR wl.reason LIKE :search)';
+        $wasteWhere[] = "(wl.product_name {$ilike} :search OR wl.item_name {$ilike} :search OR wl.reason {$ilike} :search)";
     }
     $wasteParams[':search'] = '%' . $search . '%';
 }
@@ -215,20 +216,32 @@ $wasteSum = $summaryStmt->fetch() ?: [
 // Unified ledger: include all recorded waste & cancellation events
 $includeMock = true;
 
-$txWhere = ['t.`timestamp` >= :start', 't.`timestamp` < :end', "t.status IN ('Cancelled', 'Voided')"];
+$tTsCol = 't.' . db_qi($pdo, 'timestamp');
+$tsCol = db_qi($pdo, 'timestamp');
+$txTimeExpr = "COALESCE(t.cancelled_at, {$tTsCol})";
+$txWhere = ["{$txTimeExpr} >= :start", "{$txTimeExpr} < :end", "t.status IN ('Cancelled', 'Voided')"];
 $txParams = [':start' => $startStr, ':end' => $endStr];
 
 if ($userId !== null) {
     $txWhere[] = 't.cancelled_by_user_id = :tx_user_id';
     $txParams[':tx_user_id'] = $userId;
 }
+if ($productId !== null) {
+    $txWhere[] = 'EXISTS (SELECT 1 FROM transaction_items ti_f WHERE ti_f.transaction_id = t.transaction_id AND ti_f.product_id = :tx_prod_id)';
+    $txParams[':tx_prod_id'] = $productId;
+}
+if ($itemId !== null) {
+    $txWhere[] = 'EXISTS (SELECT 1 FROM waste_log wl_f WHERE wl_f.transaction_id = t.transaction_id AND wl_f.item_id = :tx_item_id)';
+    $txParams[':tx_item_id'] = $itemId;
+}
 $txWhereSql = implode(' AND ', $txWhere);
 
+$incomeCentsExpr = db_cast_signed_int($pdo, 'ROUND(SUM(t.total_amount * 100))');
 $incomeStmt = $pdo->prepare("
     SELECT
         COUNT(DISTINCT t.transaction_id) AS total_cancelled_tx,
         COALESCE(SUM(t.total_amount), 0.00) AS total_income_loss_php,
-        COALESCE(CAST(ROUND(SUM(t.total_amount * 100)) AS SIGNED), 0) AS total_income_loss_cents
+        COALESCE({$incomeCentsExpr}, 0) AS total_income_loss_cents
     FROM transactions t
     WHERE {$txWhereSql}
 ");
@@ -263,6 +276,7 @@ $itemsSummary = $itemsStmt->fetchAll();
 // -----------------------------------------------------------------------------
 // 4. Income Loss by Product (Which products were cancelled the most)
 // -----------------------------------------------------------------------------
+$prodLossCentsExpr = db_cast_signed_int($pdo, 'ROUND(SUM(ti.unit_price * ti.quantity * 100))');
 $prodLossStmt = $pdo->prepare("
     SELECT
         ti.product_id,
@@ -271,12 +285,12 @@ $prodLossStmt = $pdo->prepare("
         SUM(ti.quantity)                               AS qty_cancelled,
         COUNT(DISTINCT t.transaction_id)               AS orders_count,
         COALESCE(SUM(ti.unit_price * ti.quantity), 0.00) AS income_loss_php,
-        COALESCE(CAST(ROUND(SUM(ti.unit_price * ti.quantity * 100)) AS SIGNED), 0) AS income_loss_cents
+        COALESCE({$prodLossCentsExpr}, 0) AS income_loss_cents
     FROM transaction_items ti
     JOIN transactions t ON t.transaction_id = ti.transaction_id
     LEFT JOIN menu_products mp ON mp.product_id = ti.product_id
     WHERE {$txWhereSql}
-    GROUP BY ti.product_id, product_name, category
+    GROUP BY ti.product_id, COALESCE(mp.name, ti.product_name, 'Unknown'), COALESCE(mp.category, 'General')
     ORDER BY income_loss_php DESC, qty_cancelled DESC
 ");
 $prodLossStmt->execute($txParams);
@@ -290,11 +304,18 @@ $chartMaterialCosts = [];
 $chartIncomeLosses = [];
 $chartWasteEvents = [];
 
+$wasteHrExpr = db_hour_expr($pdo, 'wasted_at');
+$txHrExpr = db_hour_expr($pdo, $tsCol);
+$wasteMoExpr = db_month_expr($pdo, 'wasted_at');
+$txMoExpr = db_month_expr($pdo, $tsCol);
+$wasteDtExpr = db_date_expr($pdo, 'wasted_at');
+$txDtExpr = db_date_expr($pdo, $tsCol);
+
 if ($period === 'hourly') {
     // 24-hour breakdown (00:00 to 23:00)
     $wasteHourlyStmt = $pdo->prepare("
         SELECT
-            HOUR(wasted_at) AS hr,
+            {$wasteHrExpr} AS hr,
             COUNT(DISTINCT waste_id) AS events,
             COALESCE(SUM(estimated_cost_php), 0.00) AS cost_php
         FROM waste_log wl
@@ -310,7 +331,7 @@ if ($period === 'hourly') {
 
     $lossHourlyStmt = $pdo->prepare("
         SELECT
-            HOUR(`timestamp`) AS hr,
+            {$txHrExpr} AS hr,
             COALESCE(SUM(total_amount), 0.00) AS income_loss_php
         FROM transactions t
         WHERE {$txWhereSql}
@@ -334,7 +355,7 @@ if ($period === 'hourly') {
     $monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     $wasteMonthlyStmt = $pdo->prepare("
         SELECT
-            MONTH(wasted_at) AS mo,
+            {$wasteMoExpr} AS mo,
             COUNT(DISTINCT waste_id) AS events,
             COALESCE(SUM(estimated_cost_php), 0.00) AS cost_php
         FROM waste_log wl
@@ -350,7 +371,7 @@ if ($period === 'hourly') {
 
     $lossMonthlyStmt = $pdo->prepare("
         SELECT
-            MONTH(`timestamp`) AS mo,
+            {$txMoExpr} AS mo,
             COALESCE(SUM(total_amount), 0.00) AS income_loss_php
         FROM transactions t
         WHERE {$txWhereSql}
@@ -373,7 +394,7 @@ if ($period === 'hourly') {
     // Daily or Weekly breakdown (Day-by-day)
     $wasteDailyStmt = $pdo->prepare("
         SELECT
-            DATE(wasted_at) AS dt,
+            {$wasteDtExpr} AS dt,
             COUNT(DISTINCT waste_id) AS events,
             COALESCE(SUM(estimated_cost_php), 0.00) AS cost_php
         FROM waste_log wl
@@ -389,7 +410,7 @@ if ($period === 'hourly') {
 
     $lossDailyStmt = $pdo->prepare("
         SELECT
-            DATE(`timestamp`) AS dt,
+            {$txDtExpr} AS dt,
             COALESCE(SUM(total_amount), 0.00) AS income_loss_php
         FROM transactions t
         WHERE {$txWhereSql}
@@ -499,9 +520,9 @@ $formattedLogs = array_map(static function(array $row): array {
 $topMaterials = array_slice($itemsSummary, 0, 7);
 
 // Available recorded waste years for year picker
-$yearsStmt = $pdo->query("
-    SELECT DISTINCT YEAR(wasted_at) AS yr FROM waste_log ORDER BY yr DESC
-");
+$wasteYrExpr = db_year_expr($pdo, 'wasted_at');
+$yearsSql = "SELECT DISTINCT {$wasteYrExpr} AS yr FROM waste_log ORDER BY yr DESC";
+$yearsStmt = $pdo->query($yearsSql);
 $availableYears = $yearsStmt->fetchAll(PDO::FETCH_COLUMN) ?: [(int)$now->format('Y')];
 
 send_json([

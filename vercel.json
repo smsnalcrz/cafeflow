@@ -1,0 +1,56 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "mkdir -p _api_src public && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done && cp -r assets uploads public/",
+  "outputDirectory": "public",
+  "functions": {
+    "api/router.php": {
+      "runtime": "vercel-php@0.7.3",
+      "maxDuration": 30,
+      "memory": 512,
+      "includeFiles": "{index.php,login.php,logout.php,core/**,views/**,_api_src/**}",
+      "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**,core/excel_generator.py,public/**}"
+    }
+  },
+  "routes": [
+    {
+      "src": "^/(core|database|tools|docs|views|_api_src|cloudflare_deploy|ref_materials|To%20Do|To Do)/.*",
+      "status": 403,
+      "dest": "/403"
+    },
+    {
+      "src": "^/(\\.env.*|\\.htaccess|\\.git.*|vercel\\.json|README\\.md)$",
+      "status": 404,
+      "dest": "/404"
+    },
+    {
+      "src": "^/assets/(.*)",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      },
+      "dest": "/assets/$1"
+    },
+    {
+      "src": "^/uploads/(.*)",
+      "headers": {
+        "Cache-Control": "public, max-age=86400"
+      },
+      "dest": "/uploads/$1"
+    },
+    {
+      "src": "^/api/([A-Za-z0-9_\\-]+\\.php)$",
+      "dest": "/api/router.php?__cf_target=api/$1"
+    },
+    {
+      "src": "^/login\\.php$",
+      "dest": "/api/router.php?__cf_target=login.php"
+    },
+    {
+      "src": "^/logout\\.php$",
+      "dest": "/api/router.php?__cf_target=logout.php"
+    },
+    {
+      "src": "^/(index\\.php)?$",
+      "dest": "/api/router.php?__cf_target=index.php"
+    }
+  ]
+}

@@ -70,15 +70,6 @@ function get_python_binary(): string {
     return $resolved;
 }
 
-$scriptPath = __DIR__ . '/../core/excel_generator.py';
-
-if (!file_exists($scriptPath)) {
-    http_response_code(500);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['success' => false, 'error' => 'Excel generator engine script is missing.']);
-    exit;
-}
-
 // Prepare date range & filename suffix
 $periodLabel = '';
 $filenameSuffix = '';
@@ -185,43 +176,46 @@ if (class_exists('ZipArchive')) {
     }
 }
 
-$cliArgs = escapeshellarg($scriptPath) . ' --output ' . escapeshellarg($tempFile);
-
-if ($typeParam === 'inventory') {
-    $cliArgs .= ' --type inventory';
-} elseif ($typeParam === 'predictive') {
-    $cliArgs .= ' --type predictive';
-    if ($allParam) {
-        $cliArgs .= ' --all';
-    } elseif ($startParam && $endParam) {
-        $cliArgs .= ' --start ' . escapeshellarg($startParam) . ' --end ' . escapeshellarg($endParam);
-    } elseif ($dateParam) {
-        $cliArgs .= ' --date ' . escapeshellarg($dateParam);
-    } else {
-        $cliArgs .= ' --all';
-    }
-    // Predictive models calibrate from the full historical operating baseline
-    $cliArgs .= ' --include-mock';
-} else {
-    // Default: Sales Audit & Management Workbook (all 7 sheets)
-    $cliArgs .= ' --type sales';
-    if ($allParam) {
-        $cliArgs .= ' --all';
-    } elseif ($startParam && $endParam) {
-        $cliArgs .= ' --start ' . escapeshellarg($startParam) . ' --end ' . escapeshellarg($endParam);
-    } elseif ($dateParam) {
-        $cliArgs .= ' --date ' . escapeshellarg($dateParam);
-    }
-    $cliArgs .= ' --include-mock';
-}
-
-$pythonBin = get_python_binary();
-$pyExecutable = (str_contains($pythonBin, ' ') && !str_starts_with($pythonBin, '"')) ? '"' . $pythonBin . '"' : escapeshellcmd($pythonBin);
-$cmd = "$pyExecutable $cliArgs 2>&1";
-
-$cmdOutput = [];
+$scriptPath = __DIR__ . '/../core/excel_generator.py';
 $returnCode = 1;
-@exec($cmd, $cmdOutput, $returnCode);
+$cmdOutput = [];
+
+if (!is_serverless_runtime() && function_exists('exec') && file_exists($scriptPath)) {
+    $cliArgs = escapeshellarg($scriptPath) . ' --output ' . escapeshellarg($tempFile);
+
+    if ($typeParam === 'inventory') {
+        $cliArgs .= ' --type inventory';
+    } elseif ($typeParam === 'predictive') {
+        $cliArgs .= ' --type predictive';
+        if ($allParam) {
+            $cliArgs .= ' --all';
+        } elseif ($startParam && $endParam) {
+            $cliArgs .= ' --start ' . escapeshellarg($startParam) . ' --end ' . escapeshellarg($endParam);
+        } elseif ($dateParam) {
+            $cliArgs .= ' --date ' . escapeshellarg($dateParam);
+        } else {
+            $cliArgs .= ' --all';
+        }
+        // Predictive models calibrate from the full historical operating baseline
+        $cliArgs .= ' --include-mock';
+    } else {
+        // Default: Sales Audit & Management Workbook (all 7 sheets)
+        $cliArgs .= ' --type sales';
+        if ($allParam) {
+            $cliArgs .= ' --all';
+        } elseif ($startParam && $endParam) {
+            $cliArgs .= ' --start ' . escapeshellarg($startParam) . ' --end ' . escapeshellarg($endParam);
+        } elseif ($dateParam) {
+            $cliArgs .= ' --date ' . escapeshellarg($dateParam);
+        }
+        $cliArgs .= ' --include-mock';
+    }
+
+    $pythonBin = get_python_binary();
+    $pyExecutable = (str_contains($pythonBin, ' ') && !str_starts_with($pythonBin, '"')) ? '"' . $pythonBin . '"' : escapeshellcmd($pythonBin);
+    $cmd = "$pyExecutable $cliArgs 2>&1";
+    @exec($cmd, $cmdOutput, $returnCode);
+}
 
 if ($returnCode === 0 && file_exists($tempFile) && filesize($tempFile) > 0) {
     if (!headers_sent()) {

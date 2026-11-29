@@ -21,19 +21,19 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // -----------------------------------------------------------------------------
 if ($method === 'GET') {
     release_session_lock();
-    $rows = $pdo->query('
+    $rows = $pdo->query("
         SELECT user_id, full_name, username, email, role, status, created_at, updated_at, last_login,
                two_factor_enabled, two_factor_confirmed_at, two_factor_reenroll_required
           FROM users
          ORDER BY 
            CASE status 
-             WHEN "pending" THEN 1 
-             WHEN "active" THEN 2 
+             WHEN 'pending' THEN 1 
+             WHEN 'active' THEN 2 
              ELSE 3 
            END ASC,
            role ASC,
            created_at DESC
-    ')->fetchAll();
+    ")->fetchAll();
 
     $total = count($rows);
     $baristas = 0;
@@ -166,7 +166,7 @@ if ($action === 'create') {
         VALUES (?, ?, ?, ?, ?, ?)
     ');
     $stmt->execute([$fullName, $username, $email ?: null, $passHash, $role, $status]);
-    $newUserId = (int) $pdo->lastInsertId();
+    $newUserId = db_last_insert_id($pdo, 'users', 'user_id');
 
     audit_log(
         'account',
@@ -231,43 +231,65 @@ if ($action === 'update') {
         }
     }
 
-    // Protection against removing or deactivating the last active Manager:
-    if ($target['role'] === 'manager' && ($newRole !== 'manager' || $newStatus !== 'active')) {
-        $activeManagers = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'manager' AND status = 'active'")->fetchColumn();
-        if ($activeManagers <= 1) {
-            fail(422, 'Security Rule: Cannot deactivate or change the role of the last active Manager account.');
-        }
-    }
-
-    // Check duplicate email on other users
-    if ($email !== '') {
-        $chkEmail = $pdo->prepare('SELECT COUNT(*) FROM users WHERE email = ? AND user_id != ?');
-        $chkEmail->execute([$email, $targetId]);
-        if ($chkEmail->fetchColumn() > 0) {
-            fail(422, 'Email address is already in use by another account.');
-        }
-    }
-
-    // Optional password update
+    // Validate password & email before transaction
     $newPassword = (string) ($data['password'] ?? '');
-    if ($newPassword !== '') {
-        if (strlen($newPassword) < 6) {
-            fail(422, 'Password must be at least 6 characters long.');
+    if ($newPassword !== '' && strlen($newPassword) < 6) {
+        fail(422, 'Password must be at least 6 characters long.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        // Lock target and verify last-active-manager invariant atomically
+        $lockStmt = $pdo->prepare('SELECT user_id, role, status FROM users WHERE user_id = ? FOR UPDATE');
+        $lockStmt->execute([$targetId]);
+        $lockedTarget = $lockStmt->fetch();
+        if (!$lockedTarget) {
+            fail(404, 'User account not found.');
         }
-        $passHash = password_hash($newPassword, PASSWORD_DEFAULT);
-        $upStmt = $pdo->prepare('
-            UPDATE users 
-               SET full_name = ?, email = ?, role = ?, status = ?, password_hash = ?
-             WHERE user_id = ?
-        ');
-        $upStmt->execute([$fullName, $email ?: null, $newRole, $newStatus, $passHash, $targetId]);
-    } else {
-        $upStmt = $pdo->prepare('
-            UPDATE users 
-               SET full_name = ?, email = ?, role = ?, status = ?
-             WHERE user_id = ?
-        ');
-        $upStmt->execute([$fullName, $email ?: null, $newRole, $newStatus, $targetId]);
+
+        if ($lockedTarget['role'] === 'manager' && ($newRole !== 'manager' || $newStatus !== 'active')) {
+            $activeMgrRows = $pdo->query("SELECT user_id FROM users WHERE role = 'manager' AND status = 'active' FOR UPDATE")->fetchAll();
+            if (count($activeMgrRows) <= 1) {
+                fail(422, 'Security Rule: Cannot deactivate or change the role of the last active Manager account.');
+            }
+        }
+
+        // Check duplicate email on other users
+        if ($email !== '') {
+            $chkEmail = $pdo->prepare('SELECT COUNT(*) FROM users WHERE email = ? AND user_id != ?');
+            $chkEmail->execute([$email, $targetId]);
+            if ($chkEmail->fetchColumn() > 0) {
+                fail(422, 'Email address is already in use by another account.');
+            }
+        }
+
+        if ($newPassword !== '') {
+            $passHash = password_hash($newPassword, PASSWORD_DEFAULT);
+            $upStmt = $pdo->prepare('
+                UPDATE users
+                   SET full_name = ?, email = ?, role = ?, status = ?, password_hash = ?
+                 WHERE user_id = ?
+            ');
+            $upStmt->execute([$fullName, $email ?: null, $newRole, $newStatus, $passHash, $targetId]);
+        } else {
+            $upStmt = $pdo->prepare('
+                UPDATE users
+                   SET full_name = ?, email = ?, role = ?, status = ?
+                 WHERE user_id = ?
+            ');
+            $upStmt->execute([$fullName, $email ?: null, $newRole, $newStatus, $targetId]);
+        }
+
+        $securityChanged = ($newPassword !== '') || ($newRole !== $lockedTarget['role']) || ($newStatus !== 'active');
+        if ($securityChanged) {
+            revoke_user_sessions_and_tokens($pdo, $targetId, 'revoked');
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
     }
 
     if ($targetId === $currentUserId) {
@@ -316,16 +338,34 @@ if ($action === 'toggle_status') {
         fail(403, 'Security Rule: You cannot deactivate your own account.');
     }
 
-    // Last active manager protection
-    if ($target['role'] === 'manager' && $newStatus !== 'active') {
-        $activeManagers = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'manager' AND status = 'active'")->fetchColumn();
-        if ($activeManagers <= 1) {
-            fail(422, 'Security Rule: Cannot deactivate the last active Manager account.');
+    $pdo->beginTransaction();
+    try {
+        $lockStmt = $pdo->prepare('SELECT user_id, username, role, status FROM users WHERE user_id = ? FOR UPDATE');
+        $lockStmt->execute([$targetId]);
+        $locked = $lockStmt->fetch();
+        if (!$locked) {
+            fail(404, 'User account not found.');
         }
-    }
+        if ($locked['role'] === 'manager' && $newStatus !== 'active') {
+            $activeMgrRows = $pdo->query("SELECT user_id FROM users WHERE role = 'manager' AND status = 'active' FOR UPDATE")->fetchAll();
+            if (count($activeMgrRows) <= 1) {
+                fail(422, 'Security Rule: Cannot deactivate the last active Manager account.');
+            }
+        }
 
-    $upStmt = $pdo->prepare('UPDATE users SET status = ? WHERE user_id = ?');
-    $upStmt->execute([$newStatus, $targetId]);
+        $upStmt = $pdo->prepare('UPDATE users SET status = ? WHERE user_id = ?');
+        $upStmt->execute([$newStatus, $targetId]);
+
+        if ($newStatus !== 'active') {
+            revoke_user_sessions_and_tokens($pdo, $targetId, 'revoked');
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     if ($targetId === $currentUserId) {
         clear_auth_cache();
@@ -374,8 +414,18 @@ if ($action === 'reset_password') {
     }
 
     $passHash = password_hash($newPassword, PASSWORD_DEFAULT);
-    $upStmt = $pdo->prepare('UPDATE users SET password_hash = ? WHERE user_id = ?');
-    $upStmt->execute([$passHash, $targetId]);
+    $pdo->beginTransaction();
+    try {
+        $upStmt = $pdo->prepare('UPDATE users SET password_hash = ? WHERE user_id = ?');
+        $upStmt->execute([$passHash, $targetId]);
+        revoke_user_sessions_and_tokens($pdo, $targetId, 'revoked');
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     audit_log(
         'account',
@@ -414,24 +464,34 @@ if ($action === 'delete') {
         fail(403, 'Security Rule: You cannot delete your own Manager account.');
     }
 
-    // Last active manager protection
-    if ($target['role'] === 'manager') {
-        $activeManagers = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'manager' AND status = 'active'")->fetchColumn();
-        if ($activeManagers <= 1) {
-            fail(422, 'Security Rule: Cannot delete the last active Manager account.');
-        }
-    }
-
-    // Unlink transaction history references to preserve audit records
+    $pdo->beginTransaction();
     try {
+        $lockStmt = $pdo->prepare('SELECT user_id, role FROM users WHERE user_id = ? FOR UPDATE');
+        $lockStmt->execute([$targetId]);
+        $locked = $lockStmt->fetch();
+        if (!$locked) {
+            fail(404, 'User account not found.');
+        }
+        if ($locked['role'] === 'manager') {
+            $activeMgrRows = $pdo->query("SELECT user_id FROM users WHERE role = 'manager' AND status = 'active' FOR UPDATE")->fetchAll();
+            if (count($activeMgrRows) <= 1) {
+                fail(422, 'Security Rule: Cannot delete the last active Manager account.');
+            }
+        }
+
+        revoke_user_sessions_and_tokens($pdo, $targetId, 'revoked');
         $unlink = $pdo->prepare('UPDATE transactions SET cashier_user_id = NULL WHERE cashier_user_id = ?');
         $unlink->execute([$targetId]);
-    } catch (Throwable $e) {
-        // Continue
-    }
 
-    $delStmt = $pdo->prepare('DELETE FROM users WHERE user_id = ?');
-    $delStmt->execute([$targetId]);
+        $delStmt = $pdo->prepare('DELETE FROM users WHERE user_id = ?');
+        $delStmt->execute([$targetId]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     audit_log(
         'account',
@@ -498,8 +558,7 @@ if ($action === 'reset_2fa') {
         $del = $pdo->prepare('DELETE FROM two_factor_attempts WHERE user_id = ?');
         $del->execute([$targetId]);
 
-        $delTokens = $pdo->prepare('DELETE FROM user_remember_tokens WHERE user_id = ?');
-        $delTokens->execute([$targetId]);
+        revoke_user_sessions_and_tokens($pdo, $targetId, 'revoked');
 
         $pdo->commit();
     } catch (Throwable $e) {

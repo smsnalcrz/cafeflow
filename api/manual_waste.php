@@ -161,7 +161,8 @@ try {
         }
     }
 
-    $stmt = $pdo->prepare('
+    $nowExpr = db_now_expr($pdo);
+    $stmt = $pdo->prepare("
         INSERT INTO waste_log (
             transaction_id, product_id, product_name, size_code, size_label,
             quantity, item_id, item_name, unit, amount_wasted,
@@ -169,9 +170,9 @@ try {
         ) VALUES (
             NULL, NULL, NULL, NULL, NULL,
             ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, NOW()
+            ?, ?, ?, ?, {$nowExpr}
         )
-    ');
+    ");
     $stmt->execute([
         $quantity,
         $matchedItemId,
@@ -185,41 +186,7 @@ try {
     ]);
 
     // Update hourly and daily pre-aggregated summary
-    try {
-        $dailySummaryStmt = $pdo->prepare('
-            INSERT INTO waste_report_summary (
-                summary_date, summary_hour, period_type, total_events,
-                total_items_wasted, total_cost_cents, total_income_loss_cents, updated_at
-            ) VALUES (
-                CURDATE(), 255, "daily", 1,
-                ?, ?, 0, NOW()
-            )
-            ON DUPLICATE KEY UPDATE
-                total_events = total_events + 1,
-                total_items_wasted = total_items_wasted + VALUES(total_items_wasted),
-                total_cost_cents = total_cost_cents + VALUES(total_cost_cents),
-                updated_at = NOW()
-        ');
-        $dailySummaryStmt->execute([$amountFloat, $costCents]);
-
-        $hourlySummaryStmt = $pdo->prepare('
-            INSERT INTO waste_report_summary (
-                summary_date, summary_hour, period_type, total_events,
-                total_items_wasted, total_cost_cents, total_income_loss_cents, updated_at
-            ) VALUES (
-                CURDATE(), HOUR(NOW()), "hourly", 1,
-                ?, ?, 0, NOW()
-            )
-            ON DUPLICATE KEY UPDATE
-                total_events = total_events + 1,
-                total_items_wasted = total_items_wasted + VALUES(total_items_wasted),
-                total_cost_cents = total_cost_cents + VALUES(total_cost_cents),
-                updated_at = NOW()
-        ');
-        $hourlySummaryStmt->execute([$amountFloat, $costCents]);
-    } catch (Throwable $summaryErr) {
-        error_log('[CafeFlow Waste Summary] ' . $summaryErr->getMessage());
-    }
+    waste_increment_summary($pdo, $amountFloat, $costCents, 0);
 
     $pdo->commit();
 

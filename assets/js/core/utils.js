@@ -38,6 +38,7 @@ window.CafeFlow = window.CafeFlow || {};
       if (val == null || val === false) continue;
       if (key === 'class') el.className = val;
       else if (key === 'text') el.textContent = val;
+      else if (key === 'html') el.innerHTML = String(val);
       else if (key === 'dataset') Object.assign(el.dataset, val);
       else if (key.startsWith('on')) el.addEventListener(key.slice(2), val);
       else el.setAttribute(key, val === true ? '' : val);

@@ -229,7 +229,7 @@ window.CafeFlow = window.CafeFlow || {};
       el.style.fontSize = '14px';
       el.style.fontWeight = '800';
       el.style.textAlign = 'center';
-      el.style.color = 'var(--espresso)';
+      el.style.color = 'var(--ink)';
       el.style.letterSpacing = '1.5px';
       el.textContent = code;
       grid.appendChild(el);
@@ -365,8 +365,13 @@ window.CafeFlow = window.CafeFlow || {};
     const closeBtn = $('#closeSecurity2faBtn');
     if (closeBtn) {
       closeBtn.addEventListener('click', () => {
-        const secModal = $('#security2faModal');
-        if (secModal) secModal.hidden = true;
+        const role = (window.CafeFlow.config && window.CafeFlow.config.currentUser && window.CafeFlow.config.currentUser.role) || 'barista';
+        if (window.CafeFlow.nav && window.CafeFlow.nav.showView) {
+          window.CafeFlow.nav.showView(role === 'manager' ? 'dashboard' : 'pos');
+        } else {
+          const secModal = $('#security2faModal');
+          if (secModal) secModal.hidden = true;
+        }
       });
     }
 

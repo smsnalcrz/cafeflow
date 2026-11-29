@@ -644,7 +644,7 @@ window.CafeFlow = window.CafeFlow || {};
 
         <!-- Display Label -->
 
-        <input type="text" class="size-label-input" data-index="${index}" value="${item.label ? escapeHtml(item.label) : ''}" placeholder="${item.oz}oz ${item.temp}" title="Display name on POS and receipts">
+        <input type="text" class="size-label-input" data-index="${index}" value="${item.label ? escapeHtml(item.label) : ''}" placeholder="${escapeHtml(item.oz)}oz ${escapeHtml(item.temp)}" title="Display name on POS and receipts">
 
 
 
@@ -654,7 +654,7 @@ window.CafeFlow = window.CafeFlow || {};
 
           <span class="currency-prefix">₱</span>
 
-          <input type="number" step="0.01" min="0" class="size-price-input" data-index="${index}" value="${item.price !== null && item.price !== undefined ? item.price : ''}" placeholder="0.00" inputmode="decimal" required>
+          <input type="number" step="0.01" min="0" class="size-price-input" data-index="${index}" value="${item.price !== null && item.price !== undefined ? escapeHtml(item.price) : ''}" placeholder="0.00" inputmode="decimal" required>
 
         </div>
 
@@ -1259,8 +1259,9 @@ window.CafeFlow = window.CafeFlow || {};
 
 
       // Keep main inventory modal in sync
-
-      loadInventory();
+      if (window.CafeFlow.inventory && window.CafeFlow.inventory.loadInventory) {
+        window.CafeFlow.inventory.loadInventory();
+      }
 
 
 
@@ -1559,7 +1560,9 @@ window.CafeFlow = window.CafeFlow || {};
     const openAddBtn = $('#openAddProductBtn');
     if (openAddBtn) {
       openAddBtn.addEventListener('click', () => {
-        if (window.showView) window.showView('products');
+        if (window.CafeFlow.nav && window.CafeFlow.nav.showView) {
+          window.CafeFlow.nav.showView('products');
+        }
         openProductSheet('add');
       });
     }

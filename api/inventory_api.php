@@ -74,7 +74,7 @@ function item_id_or_fail(array $d, PDO $pdo): int
 
 function duplicate_name_guard(PDOException $e): void
 {
-    if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
+    if (db_is_unique_violation($e)) {
         fail(409, 'An inventory item with that name already exists.');
     }
 }
@@ -99,7 +99,7 @@ switch ($action) {
             $pdo->prepare(
                 'INSERT INTO inventory (name, current_stock, unit_measure, restock_threshold) VALUES (?, ?, ?, ?)'
             )->execute([$name, $stock, $unit, $alert]);
-            $newItemId = (int) $pdo->lastInsertId();
+            $newItemId = db_last_insert_id($pdo, 'inventory', 'item_id');
             audit_log(
                 'inventory',
                 'stock_create',
@@ -132,17 +132,20 @@ switch ($action) {
             fail(409, "An inventory item named '$name' already exists in the inventory.");
         }
 
-        // Fetch previous state for structured before/after audit attribution (Task 11)
-        $prevStmt = $pdo->prepare('SELECT name, unit_measure, current_stock, restock_threshold FROM inventory WHERE item_id = ?');
-        $prevStmt->execute([$id]);
-        $prevItem = $prevStmt->fetch() ?: [];
-
+        // Lock inventory row in a transaction to avoid lost updates under concurrent checkouts
+        $pdo->beginTransaction();
         try {
+            $prevStmt = $pdo->prepare('SELECT name, unit_measure, current_stock, restock_threshold FROM inventory WHERE item_id = ? FOR UPDATE');
+            $prevStmt->execute([$id]);
+            $prevItem = $prevStmt->fetch() ?: [];
+
             $pdo->prepare(
                 'UPDATE inventory
                     SET name = ?, unit_measure = ?, current_stock = ?, restock_threshold = ?
                   WHERE item_id = ?'
             )->execute([$name, $unit, $stock, $alert, $id]);
+            $pdo->commit();
+
             audit_log(
                 'inventory',
                 'stock_adjustment',
@@ -159,6 +162,9 @@ switch ($action) {
                 ]
             );
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             duplicate_name_guard($e);
             throw $e;
         }
@@ -171,17 +177,29 @@ switch ($action) {
             fail(422, 'Enter the quantity received (more than 0).');
         }
 
-        // Fetch supply details for before/after attribution (Task 11)
-        $itemStmt = $pdo->prepare('SELECT name, unit_measure, current_stock FROM inventory WHERE item_id = ?');
-        $itemStmt->execute([$id]);
-        $itemRow = $itemStmt->fetch();
-        $itemName = $itemRow['name'] ?? "Item #{$id}";
-        $unitName = $itemRow['unit_measure'] ?? 'units';
-        $prevStock = (float)($itemRow['current_stock'] ?? 0);
-        $newStock = $prevStock + $amount;
+        // Lock supply row for accurate audit trail and DECIMAL(10,2) overflow protection
+        $pdo->beginTransaction();
+        try {
+            $itemStmt = $pdo->prepare('SELECT name, unit_measure, current_stock FROM inventory WHERE item_id = ? FOR UPDATE');
+            $itemStmt->execute([$id]);
+            $itemRow = $itemStmt->fetch();
+            $itemName = $itemRow['name'] ?? "Item #{$id}";
+            $unitName = $itemRow['unit_measure'] ?? 'units';
+            $prevStock = (float)($itemRow['current_stock'] ?? 0);
+            $newStock = $prevStock + $amount;
+            if ($newStock > MAX_AMOUNT) {
+                fail(422, 'Restock would exceed maximum allowed inventory capacity (' . number_format(MAX_AMOUNT) . ').');
+            }
 
-        $pdo->prepare('UPDATE inventory SET current_stock = current_stock + ? WHERE item_id = ?')
-            ->execute([$amount, $id]);
+            $pdo->prepare('UPDATE inventory SET current_stock = current_stock + ? WHERE item_id = ?')
+                ->execute([$amount, $id]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
         audit_log(
             'inventory',
             'stock_restock',
@@ -234,6 +252,13 @@ switch ($action) {
                     implode(', ', array_slice($productNames, 0, 5)) . ($count > 5 ? ' and ' . ($count - 5) . ' more' : '')
                 )
             );
+        }
+
+        // Also check historical immutable order snapshots before attempting deletion
+        $histStmt = $pdo->prepare('SELECT COUNT(*) FROM order_ingredients WHERE item_id = ?');
+        $histStmt->execute([$id]);
+        if ((int) $histStmt->fetchColumn() > 0) {
+            fail(409, "Cannot delete supply \"{$itemName}\": Historical order consumption records reference this supply. Please deactivate it instead.");
         }
 
         try {

@@ -330,6 +330,12 @@ function resolve_inventory_item(string $name, array $invMap): ?array
  * @param string|null $sizeLabel Optional label indicating size/temperature (e.g. '12oz Hot', '16oz Cold')
  * @return array      List of ['item_id' => int, 'name' => string, 'unit' => string, 'amount' => float]
  */
+function is_beverage_category(string $category): bool
+{
+    $c = strtolower(trim($category));
+    return !preg_match('/\b(pastry|meals?|sandwich(?:es)?|snacks?|croffles?|coffles?|food|dessert)\b/i', $c);
+}
+
 function calculate_product_consumption(array $product, ?string $sizeCode, int $quantity, PDO $pdo, ?string $sizeLabel = null): array
 {
     if ($quantity <= 0) return [];
@@ -337,7 +343,7 @@ function calculate_product_consumption(array $product, ?string $sizeCode, int $q
     $pId = (int) ($product['product_id'] ?? 0);
     $category = strtolower(trim($product['category'] ?? 'general'));
     $pName = strtolower(trim($product['name'] ?? ''));
-    $isBeverage = !in_array($category, ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'coffle'], true);
+    $isBeverage = is_beverage_category($category);
 
     // Hot beverage detection (explicit cold takes precedence)
     $isExplicitCold = ($sizeLabel !== null && str_contains(strtolower($sizeLabel), 'cold')) ||
@@ -400,8 +406,8 @@ function calculate_product_consumption(array $product, ?string $sizeCode, int $q
 
             // Hot vs Cold packaging and ice rules
             if ($isHotDrink) {
-                // Hot drinks never take ice, straws, or cold flat lids
-                if (str_contains($ingNameLower, 'ice') || str_contains($ingNameLower, 'straw') || str_contains($ingNameLower, 'flat lid')) {
+                // Hot drinks never take ice cubes, straws, or cold flat lids (word-boundary avoids matching "spiced", "sliced", "juice")
+                if (preg_match('/\bice\b/', $ingNameLower) || str_contains($ingNameLower, 'straw') || str_contains($ingNameLower, 'flat lid')) {
                     continue;
                 }
                 // Skip 16oz or 22oz cold cups for hot drinks
@@ -768,7 +774,7 @@ function evaluate_single_size_stock(array $product, ?string $sizeCode, PDO $pdo,
 function evaluate_product_stock_state(array $product, PDO $pdo, ?array $invItemMap = null): string
 {
     $category = trim($product['category'] ?? '');
-    $isBeverage = !in_array(strtolower($category), ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'coffle'], true);
+    $isBeverage = is_beverage_category($category);
     $hasSizes = !empty($product['has_sizes']) && $isBeverage;
 
     if ($hasSizes) {
@@ -862,8 +868,8 @@ function estimate_ingredient_cost_cents(string $name, string $unit, float $amoun
         $centavosPerUnit = 30.0; // ₱0.30 / ml
     } elseif (str_contains($n, 'powder')) {
         $centavosPerUnit = 60.0; // ₱0.60 / g
-    } elseif (str_contains($n, 'ice')) {
-        $centavosPerUnit = 1.5; // ₱0.015 / g
+    } elseif (preg_match('/\bice\b/', $n)) {
+        $centavosPerUnit = 1.5; // ₱0.015 / g (word-boundary avoids matching "sliced" / "juice")
     } elseif (str_contains($n, 'croissant') || str_contains($n, 'croffle')) {
         $centavosPerUnit = 4500.0; // ₱45.00 / pc
     } elseif (str_contains($n, 'fries')) {
@@ -955,7 +961,8 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
         ];
     }
 
-    $insertStmt = $pdo->prepare('
+    $nowExpr = db_now_expr($pdo);
+    $insertStmt = $pdo->prepare("
         INSERT INTO waste_log (
             transaction_id, product_id, product_name, size_code, size_label,
             quantity, item_id, item_name, unit, amount_wasted,
@@ -963,9 +970,9 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
         ) VALUES (
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, NOW()
+            ?, ?, ?, ?, {$nowExpr}
         )
-    ');
+    ");
 
     $loggedEntries = [];
     $totalCostCents = 0;
@@ -1039,43 +1046,7 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
     }
 
     // Update hourly and daily pre-aggregated summary
-    try {
-        $hourlySummaryStmt = $pdo->prepare('
-            INSERT INTO waste_report_summary (
-                summary_date, summary_hour, period_type, total_events,
-                total_items_wasted, total_cost_cents, total_income_loss_cents, updated_at
-            ) VALUES (
-                CURDATE(), HOUR(NOW()), "hourly", 1,
-                ?, ?, ?, NOW()
-            )
-            ON DUPLICATE KEY UPDATE
-                total_events = total_events + 1,
-                total_items_wasted = total_items_wasted + VALUES(total_items_wasted),
-                total_cost_cents = total_cost_cents + VALUES(total_cost_cents),
-                total_income_loss_cents = total_income_loss_cents + VALUES(total_income_loss_cents),
-                updated_at = NOW()
-        ');
-        $hourlySummaryStmt->execute([$totalAmountWasted, $totalCostCents, $totalIncomeLossCents]);
-
-        $dailySummaryStmt = $pdo->prepare('
-            INSERT INTO waste_report_summary (
-                summary_date, summary_hour, period_type, total_events,
-                total_items_wasted, total_cost_cents, total_income_loss_cents, updated_at
-            ) VALUES (
-                CURDATE(), 255, "daily", 1,
-                ?, ?, ?, NOW()
-            )
-            ON DUPLICATE KEY UPDATE
-                total_events = total_events + 1,
-                total_items_wasted = total_items_wasted + VALUES(total_items_wasted),
-                total_cost_cents = total_cost_cents + VALUES(total_cost_cents),
-                total_income_loss_cents = total_income_loss_cents + VALUES(total_income_loss_cents),
-                updated_at = NOW()
-        ');
-        $dailySummaryStmt->execute([$totalAmountWasted, $totalCostCents, $totalIncomeLossCents]);
-    } catch (Throwable $summaryErr) {
-        error_log('[CafeFlow Waste Summary] ' . $summaryErr->getMessage());
-    }
+    waste_increment_summary($pdo, (float) $totalAmountWasted, (int) $totalCostCents, (int) $totalIncomeLossCents);
 
     return [
         'success'                 => true,
@@ -1086,4 +1057,60 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
         'total_income_loss_cents' => $totalIncomeLossCents,
         'total_income_loss_php'   => round($totalIncomeLossCents / 100, 2),
     ];
+}
+
+/**
+ * Increments hourly and daily rows in waste_report_summary across both MySQL and PostgreSQL.
+ */
+function waste_increment_summary(PDO $pdo, float $amountWasted, int $costCents, int $incomeLossCents = 0): void
+{
+    try {
+        $nowExpr = db_now_expr($pdo);
+        $hourExpr = db_current_hour_expr($pdo);
+        $isPg = db_is_pgsql($pdo);
+
+        foreach (
+            [
+                ['hour_sql' => $hourExpr, 'type' => 'hourly'],
+                ['hour_sql' => '255',     'type' => 'daily'],
+            ] as $bucket
+        ) {
+            if ($isPg) {
+                $sql = "
+                    INSERT INTO waste_report_summary (
+                        summary_date, summary_hour, period_type, total_events,
+                        total_items_wasted, total_cost_cents, total_income_loss_cents, updated_at
+                    ) VALUES (
+                        CURRENT_DATE, {$bucket['hour_sql']}, '{$bucket['type']}', 1,
+                        ?, ?, ?, {$nowExpr}
+                    )
+                    ON CONFLICT (summary_date, summary_hour, period_type) DO UPDATE SET
+                        total_events = waste_report_summary.total_events + 1,
+                        total_items_wasted = waste_report_summary.total_items_wasted + EXCLUDED.total_items_wasted,
+                        total_cost_cents = waste_report_summary.total_cost_cents + EXCLUDED.total_cost_cents,
+                        total_income_loss_cents = waste_report_summary.total_income_loss_cents + EXCLUDED.total_income_loss_cents,
+                        updated_at = {$nowExpr}
+                ";
+            } else {
+                $sql = "
+                    INSERT INTO waste_report_summary (
+                        summary_date, summary_hour, period_type, total_events,
+                        total_items_wasted, total_cost_cents, total_income_loss_cents, updated_at
+                    ) VALUES (
+                        CURRENT_DATE, {$bucket['hour_sql']}, '{$bucket['type']}', 1,
+                        ?, ?, ?, {$nowExpr}
+                    )
+                    ON DUPLICATE KEY UPDATE
+                        total_events = total_events + 1,
+                        total_items_wasted = total_items_wasted + VALUES(total_items_wasted),
+                        total_cost_cents = total_cost_cents + VALUES(total_cost_cents),
+                        total_income_loss_cents = total_income_loss_cents + VALUES(total_income_loss_cents),
+                        updated_at = {$nowExpr}
+                ";
+            }
+            $pdo->prepare($sql)->execute([$amountWasted, $costCents, $incomeLossCents]);
+        }
+    } catch (Throwable $summaryErr) {
+        error_log('[CafeFlow Waste Summary] ' . $summaryErr->getMessage());
+    }
 }

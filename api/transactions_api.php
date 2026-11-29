@@ -37,6 +37,8 @@ $tz = new DateTimeZone('Asia/Manila');
 
 
 
+$tsCol = db_qi($pdo, 'timestamp');
+
 // 1. Single Transaction E-Receipt
 
 $txId = as_int($_GET['transaction_id'] ?? null, 1, 4294967295);
@@ -45,15 +47,15 @@ if ($txId !== null) {
 
     $st = $pdo->prepare(
 
-        'SELECT transaction_id, cashier_user_id, total_amount, amount_paid, change_due,
+        "SELECT transaction_id, cashier_user_id, total_amount, amount_paid, change_due,
 
                 subtotal, tax, discount, discount_type, discount_rate, discount_id_no, discount_reason,
 
-                status, payment_method, reference_number, cancelled_by_user_id, cancelled_at, cancellation_reason, `timestamp`
+                status, payment_method, reference_number, cancelled_by_user_id, cancelled_at, cancellation_reason, {$tsCol}
 
            FROM transactions
 
-          WHERE transaction_id = ?'
+          WHERE transaction_id = ?"
 
     );
 
@@ -230,51 +232,86 @@ $startDateStr = '';
 $endDateStr   = '';
 $periodLabel  = '';
 
+$strictDate = static function (mixed $val, DateTimeZone $tz): ?DateTimeImmutable {
+    if (!is_string($val) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $val, $m)) {
+        return null;
+    }
+    $y = (int)$m[1]; $mo = (int)$m[2]; $d = (int)$m[3];
+    if ($y < 2000 || $y > 2100 || !checkdate($mo, $d, $y)) {
+        return null;
+    }
+    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $val, $tz);
+    return ($dt && $dt->format('Y-m-d') === $val) ? $dt : null;
+};
+
 if ($allParam) {
     $where = 'WHERE 1=1' . $mockFilterSql;
     $periodLabel = 'All Available Transactions';
-} elseif ($rangeParam === 'year' || ($yearParam && preg_match('/^\d{4}$/', (string)$yearParam) && !$monthParam && !$dateParam)) {
-    $rawYear = (int) ($yearParam ?? (new DateTimeImmutable('now', $tz))->format('Y'));
+} elseif ($rangeParam === 'year' || ($yearParam !== null && $yearParam !== '' && !$monthParam && !$dateParam)) {
+    if ($yearParam !== null && $yearParam !== '') {
+        if (!is_string($yearParam) || !preg_match('/^\d{4}$/', $yearParam)) {
+            fail(400, 'Invalid year. Must be a 4-digit year between 2000 and 2100.');
+        }
+        $rawYear = (int)$yearParam;
+    } else {
+        $rawYear = (int)(new DateTimeImmutable('now', $tz))->format('Y');
+    }
+    if ($rawYear < 2000 || $rawYear > 2100) {
+        fail(400, 'Invalid year. Must be between 2000 and 2100.');
+    }
     $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-01-01', $rawYear), $tz);
     $dtEnd   = $dtStart->modify('+1 year');
     $lastDay = $dtEnd->modify('-1 day');
-    $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where   = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEnd->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
     $periodLabel  = sprintf('Year %04d', $rawYear);
-} elseif ($startParam && $endParam && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startParam) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endParam)) {
-    $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
-    $params[':start'] = $startParam . ' 00:00:00';
-    $params[':end']   = (new DateTimeImmutable($endParam, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
-    $startDateStr = $startParam;
-    $endDateStr   = $endParam;
-    $periodLabel  = ($startParam === $endParam) ? $startParam : "$startParam to $endParam";
-} elseif ($dateParam && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateParam)) {
-    $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
-    $params[':start'] = $dateParam . ' 00:00:00';
-    $params[':end']   = (new DateTimeImmutable($dateParam, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
-    $startDateStr = $dateParam;
-    $endDateStr   = $dateParam;
-    $periodLabel  = $dateParam;
-} elseif ($monthParam && preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
-    $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', $monthParam . '-01', $tz);
+} elseif ($startParam && $endParam) {
+    $dtStart = $strictDate($startParam, $tz);
+    $dtEndIn = $strictDate($endParam, $tz);
+    if (!$dtStart || !$dtEndIn || $dtStart > $dtEndIn) {
+        fail(400, 'Invalid start/end date range.');
+    }
+    $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
+    $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
+    $params[':end']   = $dtEndIn->modify('+1 day')->format('Y-m-d 00:00:00');
+    $startDateStr = $dtStart->format('Y-m-d');
+    $endDateStr   = $dtEndIn->format('Y-m-d');
+    $periodLabel  = ($startDateStr === $endDateStr) ? $startDateStr : "$startDateStr to $endDateStr";
+} elseif ($dateParam !== null && $dateParam !== '') {
+    $dtSingle = $strictDate($dateParam, $tz);
+    if (!$dtSingle) {
+        fail(400, 'Invalid date parameter. Use YYYY-MM-DD.');
+    }
+    $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
+    $params[':start'] = $dtSingle->format('Y-m-d 00:00:00');
+    $params[':end']   = $dtSingle->modify('+1 day')->format('Y-m-d 00:00:00');
+    $startDateStr = $dtSingle->format('Y-m-d');
+    $endDateStr   = $startDateStr;
+    $periodLabel  = $startDateStr;
+} elseif ($monthParam !== null && $monthParam !== '') {
+    if (!is_string($monthParam) || !preg_match('/^(\d{4})-(\d{2})$/', $monthParam, $mm) || (int)$mm[1] < 2000 || (int)$mm[1] > 2100 || (int)$mm[2] < 1 || (int)$mm[2] > 12) {
+        fail(400, 'Invalid month parameter. Use YYYY-MM.');
+    }
+    $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-%02d-01', (int)$mm[1], (int)$mm[2]), $tz);
     $dtEnd   = $dtStart->modify('+1 month');
     $lastDay = $dtEnd->modify('-1 day');
-    $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where   = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEnd->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
     $periodLabel  = $dtStart->format('F Y');
 } elseif ($rangeParam === '7days' || $rangeParam === 'week') {
-    $dtStart = ($startParam && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startParam))
-        ? new DateTimeImmutable($startParam, $tz)
-        : (new DateTimeImmutable('today', $tz))->modify('-6 days');
+    $dtStart = $startParam ? $strictDate($startParam, $tz) : (new DateTimeImmutable('today', $tz))->modify('-6 days');
+    if ($startParam && !$dtStart) {
+        fail(400, 'Invalid start date parameter. Use YYYY-MM-DD.');
+    }
     $dtEnd   = $dtStart->modify('+7 days');
     $lastDay = $dtStart->modify('+6 days');
-    $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where   = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEnd->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
@@ -283,7 +320,7 @@ if ($allParam) {
 } else {
     // Default to today
     $today = (new DateTimeImmutable('today', $tz))->format('Y-m-d');
-    $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $today . ' 00:00:00';
     $params[':end']   = (new DateTimeImmutable($today, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
     $startDateStr = $today;
@@ -296,20 +333,21 @@ $searchParam = trim($_GET['search'] ?? ($_GET['q'] ?? ''));
 if ($searchParam !== '') {
     $cleanId = ltrim($searchParam, '#');
     $like = '%' . $searchParam . '%';
+    $ilike = db_ilike($pdo);
     if (ctype_digit($cleanId)) {
-        $where .= ' AND (transaction_id = :s_id OR reference_number LIKE :s_ref)';
+        $where .= " AND (transaction_id = :s_id OR reference_number {$ilike} :s_ref)";
         $params[':s_id'] = (int) $cleanId;
         $params[':s_ref'] = $like;
     } else {
-        $where .= ' AND (payment_method LIKE :s_pay 
-                     OR status LIKE :s_stat 
-                     OR reference_number LIKE :s_ref 
-                     OR discount_type LIKE :s_disc
+        $where .= " AND (payment_method {$ilike} :s_pay
+                     OR status {$ilike} :s_stat
+                     OR reference_number {$ilike} :s_ref
+                     OR discount_type {$ilike} :s_disc
                      OR transaction_id IN (
                          SELECT ti_sub.transaction_id FROM transaction_items ti_sub 
                          LEFT JOIN menu_products mp_sub ON mp_sub.product_id = ti_sub.product_id 
-                         WHERE ti_sub.product_name LIKE :s_item1 OR mp_sub.name LIKE :s_item2
-                     ))';
+                         WHERE ti_sub.product_name {$ilike} :s_item1 OR mp_sub.name {$ilike} :s_item2
+                     ))";
         $params[':s_pay']   = $like;
         $params[':s_stat']  = $like;
         $params[':s_ref']   = $like;
@@ -325,13 +363,13 @@ $st = $pdo->prepare(
 
             subtotal, tax, discount, discount_type, discount_rate, discount_id_no,
 
-            status, payment_method, reference_number, cancelled_at, cancellation_reason, `timestamp`
+            status, payment_method, reference_number, cancelled_at, cancellation_reason, {$tsCol}
 
        FROM transactions
 
       $where
 
-      ORDER BY `timestamp` DESC, transaction_id DESC " . ($limitParam !== null ? "LIMIT " . (int)$limitParam : ($rangeParam === 'year' && empty($searchParam) ? "LIMIT 250" : ""))
+      ORDER BY {$tsCol} DESC, transaction_id DESC " . ($limitParam !== null ? "LIMIT " . (int)$limitParam : ($rangeParam === 'year' && empty($searchParam) ? "LIMIT 250" : ""))
 
 );
 
@@ -432,7 +470,9 @@ foreach ($txRows as $tx) {
 
     $total = (float) $tx['total_amount'];
 
-    $totalDaySales += $total;
+    if (($tx['status'] ?? '') === 'Completed') {
+        $totalDaySales += $total;
+    }
 
 
 

@@ -83,8 +83,8 @@ Built with vanilla PHP 8, modern modular JavaScript (ES6+), Python 3 (OpenXML en
     - **Dedicated Analytical Narratives for Every Chart**: Every graph renders a strategic business narrative detailing revenue velocity, margin implications, and cashless adoption.
     - **Balanced "Compare All" Grid Geometry**: Top row dual-column grid (Sales Trend + Top Products) and full-width bottom row (Payment Breakdown + Tender Audit Narrative).
 - **Enterprise Excel Engine & Automatic CSV Fallbacks (`api/export_excel.php`)**:
-  - Generates multi-sheet OpenXML `.xlsx` workbooks (`core/excel_generator.py`) when Python (`openpyxl`, `pymysql`) is present on the host.
-  - Automatically falls back to UTF-8 BOM CSV exports ([`core/predictive_csv_fallback.php`](core/predictive_csv_fallback.php) for Predictive forecasts and [`core/legacy_excel_fallback.php`](core/legacy_excel_fallback.php) for Sales transactions) whenever Python is unavailable.
+  - Generates multi-sheet OpenXML `.xlsx` workbooks natively in pure PHP ([`core/xlsx_generator.php`](core/xlsx_generator.php) via `ZipArchive`) with zero external Python dependency, falling back to Python `core/excel_generator.py` on local hosts if needed.
+  - Automatically falls back to UTF-8 BOM CSV exports ([`core/predictive_csv_fallback.php`](core/predictive_csv_fallback.php) for Predictive forecasts and [`core/legacy_excel_fallback.php`](core/legacy_excel_fallback.php) for Sales transactions) whenever `.xlsx` archive creation is unavailable.
 
 ### 10. Predictive Machine Learning & Demand Forecasting Engine
 - **Seasonal Decomposition & Linear Trend Regression (`api/predictive_api.php`, `core/predictive_engine.php`)**:
@@ -159,27 +159,30 @@ cafeflow/
 │   ├── audit_metadata.php         # Metadata sanitization helpers
 │   ├── auth.php                   # Authentication engine, RBAC checks, CSRF & session security
 │   ├── csv.php                    # Formula-safe UTF-8 CSV formatting helper
-│   ├── db.php                     # PDO connection (auto-detects ports 3307/3306) & helpers
-│   ├── excel_generator.py         # Optional Python openpyxl workbook generator
+│   ├── db.php                     # Dual MySQL/PostgreSQL PDO connection, URL parser & SQL portability helpers
+│   ├── excel_generator.py         # Optional local Python openpyxl workbook generator
 │   ├── xlsx_generator.php         # Native pure-PHP OpenXML (.xlsx) workbook generator (Sales, Predictive, Inventory)
 │   ├── legacy_excel_fallback.php  # Dependency-free CSV sales fallback exporter
 │   ├── predictive_csv_fallback.php# Dependency-free CSV predictive forecast exporter
 │   ├── predictive_engine.php      # Centralized predictive forecasting & recipe consumption engine
 │   ├── recipe_engine.php          # Centralized recipe profiles, cup sizes & deduction logic
-│   ├── schema_migrations.php      # Idempotent schema upgrade checks (CLI / explicit migration)
+│   ├── schema_migrations.php      # Idempotent MySQL schema upgrade checks (CLI / explicit migration)
 │   └── totp.php                   # RFC 6238 TOTP & AES-256-GCM 2FA secret protection
 ├── database/                      # SQL Schemas, Migrations & Dataset Seeders
 │   ├── cafeflow_mock_data_realistic.sql # Realistic 2025-2026 DK Cafe mock dataset
-│   ├── schema.sql                 # Canonical baseline 16-table schema & starter seed data
+│   ├── schema.sql                 # Canonical MariaDB/MySQL 16-table schema & starter seed data
+│   ├── schema_postgres.sql        # Canonical Supabase PostgreSQL 17-table schema (+ php_sessions) & RLS
 │   └── seed_dk_realistic_data.php # Generator script for realistic 2025-2026 data
 ├── docs/                          # Project Documentation, Changelogs & Cloud Deployment Plans
 │   └── deployment/                # Vercel + Supabase readiness plan, checklist & maintenance
-├── tools/                         # Operational CLI Utilities & Test Suites (12 automated suites)
+├── tools/                         # Operational CLI Utilities (export_postgres_seed.php) & Test Suites (12 suites)
 ├── uploads/products/              # Consolidated high-res product photography
 ├── views/                         # Server-rendered layouts, workspaces & modal partials
+├── .env.example                   # Environment variables template (local XAMPP & Vercel/Supabase)
 ├── index.php                      # Application Entry Point & Main Interface
 ├── login.php                      # Authentication Gateway
 ├── logout.php                     # Session Termination & Redirection
+├── vercel.json                    # Vercel Serverless PHP runtime & security routing configuration
 └── README.md                      # System Guide & Documentation
 ```
 
@@ -200,11 +203,8 @@ The canonical schema file ([`database/schema.sql`](database/schema.sql)) represe
   * **3 Authorized Starter Accounts**: Default credentials for `barista` (Dual POS register), `manager` (Executive Analytics & Admin), and `tan_smsn` (Active Barista).
 - **Zero Volatile Transactions**: Crucially, the schema contains **zero customer transaction rows** (`transactions: 0 rows`, `transaction_items: 0 rows`, `login_attempts: 0 rows`). It represents a pristine database ready to record its very first live customer checkout.
 
-### Strict Segregation of Live vs. Machine Learning Data (`is_mock`)
-To enable advanced time-series demand forecasting without corrupting financial audit integrity, the database enforces column-level segregation on the `transactions` table:
-- **`is_mock = 0` (Live Production Sales)**: Real orders processed by cashiers at the POS register. All official sales reports, accounting audits, and financial statements default strictly to live records.
-- **`is_mock = 1` (Realistic Mock Dataset)**: Simulated historical orders (e.g., the 2025–2026 realistic dataset seeded via `tools/import_mock_sql.php`). These records incorporate Philippine retail seasonality (Habagat rainy season, Tag-init summer surge, Quincena paydays, closed rest days, and Q4 holidays) to calibrate the predictive model.
-- **Index Optimization**: A dedicated index (`KEY idx_tx_is_mock (is_mock)`) guarantees millisecond query execution even across thousands of historical transactions.
+### Unified Operational Ledger & Historical Seasonality Metadata (`is_mock`)
+Transactions retain an indexed `is_mock` metadata flag (`KEY idx_tx_is_mock (is_mock)`) distinguishing historical seeded demonstration orders (`2025–2026` Philippine retail seasonality for calibration & presentation) from newly rung POS orders, while sales reports, transactions, and forecasting operate against the unified POS ledger cleanly without a separate live/mock toggle. Use `php tools/export_postgres_seed.php --clean-ledger` when migrating to Supabase if you want a blank live ledger instead of historical demo rows.
 
 ### Entity-Relationship Diagram
 

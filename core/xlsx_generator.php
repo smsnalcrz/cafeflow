@@ -455,9 +455,10 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
     $sumStmt->execute($params);
     $sum = $sumStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
+    $txDateExpr = db_date_expr($pdo, 't.' . db_qi($pdo, 'timestamp'));
     // Daily trend
     $dayStmt = $pdo->prepare("
-        SELECT DATE(t.timestamp) AS tx_date,
+        SELECT {$txDateExpr} AS tx_date,
                COUNT(CASE WHEN t.status = 'Completed' THEN 1 END) AS orders,
                COALESCE(SUM(CASE WHEN t.status = 'Completed' THEN t.total_amount ELSE 0 END), 0) AS sales,
                COALESCE(SUM(CASE WHEN t.status = 'Completed' AND t.payment_method = 'Cash' THEN t.total_amount ELSE 0 END), 0) AS cash_sales,
@@ -491,7 +492,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
           JOIN transactions t ON t.transaction_id = ti.transaction_id
           LEFT JOIN menu_products mp ON mp.product_id = ti.product_id
           $whereT AND t.status = 'Completed'
-         GROUP BY product_name, category, macro_type
+         GROUP BY COALESCE(mp.name, ti.product_name, 'Item'), COALESCE(mp.category, 'Standard'), macro_type
          ORDER BY units_sold DESC, gross_rev DESC
     ");
     $prodStmt->execute($params);
@@ -520,7 +521,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
         SELECT item_id, name, current_stock, unit_measure, restock_threshold, is_active
           FROM inventory
          WHERE is_active = 1
-         ORDER BY (current_stock <= 0) DESC, (current_stock <= restock_threshold) DESC, name ASC
+         ORDER BY CASE WHEN current_stock <= 0 THEN 0 WHEN current_stock <= restock_threshold THEN 1 ELSE 2 END ASC, name ASC
     ")->fetchAll(PDO::FETCH_ASSOC);
 
     // Waste rows

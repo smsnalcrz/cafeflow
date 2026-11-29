@@ -184,47 +184,188 @@ if (!validate_csrf_token($csrf)) {
 
 $action = $data['action'] ?? '';
 
+function supabase_storage_config(): ?array
+{
+    $url = rtrim((string) env_value('SUPABASE_URL', ''), '/');
+    $key = trim((string) env_value('SUPABASE_SERVICE_ROLE_KEY', ''));
+    $bucket = trim((string) env_value('SUPABASE_STORAGE_BUCKET', 'product-images'), '/');
+    if ($url === '' || $key === '' || $bucket === '') {
+        return null;
+    }
+    return ['url' => $url, 'key' => $key, 'bucket' => $bucket];
+}
+
+function supabase_storage_headers(string $apiKey, array $extra = []): array
+{
+    $headers = [
+        'apikey: ' . $apiKey,
+        'User-Agent: CafeFlow-Server/1.0',
+    ];
+    // Supabase opaque sb_secret_/sb_publishable_ keys must NOT be passed as Bearer JWTs
+    if (!str_starts_with($apiKey, 'sb_secret_') && !str_starts_with($apiKey, 'sb_publishable_')) {
+        $headers[] = 'Authorization: Bearer ' . $apiKey;
+    }
+    foreach ($extra as $h) {
+        $headers[] = $h;
+    }
+    return $headers;
+}
+
 function handle_image_upload(?array $file): ?string
 {
-    if (!$file || !isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
+    if (!$file || !isset($file['error']) || is_array($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
+        if ($file && isset($file['error']) && is_array($file['error'])) {
+            fail(400, 'Invalid upload payload.');
+        }
         return null;
     }
     if ($file['error'] !== UPLOAD_ERR_OK) {
         fail(400, 'Image upload failed. Error code: ' . $file['error']);
     }
-    if ($file['size'] > MAX_IMAGE_BYTES) {
+    if ((int)($file['size'] ?? 0) > MAX_IMAGE_BYTES) {
         fail(400, 'Image file size must be 5MB or less.');
+    }
+    $tmpPath = (string)($file['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        fail(400, 'Invalid uploaded file.');
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $mime = $finfo->file($file['tmp_name']);
+    $mime = $finfo->file($tmpPath);
     if (!in_array($mime, ALLOWED_MIMES, true)) {
         fail(400, 'Invalid image format. Allowed formats: JPG, JPEG, PNG, WebP.');
     }
+    if (@getimagesize($tmpPath) === false) {
+        fail(400, 'Uploaded file is not a valid readable image.');
+    }
 
-    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    $ext = strtolower(pathinfo((string)($file['name'] ?? ''), PATHINFO_EXTENSION));
     if ($ext === 'jpeg') $ext = 'jpg';
     if (!in_array($ext, ALLOWED_EXTS, true)) {
         fail(400, 'Invalid image file extension. Allowed: .jpg, .png, .webp.');
     }
 
-    if (!is_dir(UPLOADS_DIR) && !mkdir(UPLOADS_DIR, 0777, true) && !is_dir(UPLOADS_DIR)) {
+    $safeName = 'prod_' . bin2hex(random_bytes(6)) . '_' . time() . '.' . $ext;
+
+    $sb = supabase_storage_config();
+    if ($sb !== null) {
+        if (!function_exists('curl_init')) {
+            fail(500, 'cURL extension is required for Supabase Storage uploads.');
+        }
+        $bytes = @file_get_contents($tmpPath);
+        if ($bytes === false) {
+            fail(500, 'Failed to read uploaded image.');
+        }
+        $endpoint = "{$sb['url']}/storage/v1/object/{$sb['bucket']}/{$safeName}";
+        $ch = curl_init($endpoint);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $bytes,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => supabase_storage_headers($sb['key'], [
+                'Content-Type: ' . $mime,
+                'x-upsert: true',
+            ]),
+        ]);
+        $resp = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($httpCode < 200 || $httpCode >= 300) {
+            error_log("[CafeFlow Supabase Storage Upload Error] HTTP {$httpCode} ({$curlErr}): " . (string) $resp);
+            fail(500, 'Failed to upload product image to cloud storage.');
+        }
+        return "{$sb['url']}/storage/v1/object/public/{$sb['bucket']}/{$safeName}";
+    }
+
+    if (is_serverless_runtime()) {
+        fail(500, 'Supabase Storage credentials (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) are not configured.');
+    }
+
+    if (!is_dir(UPLOADS_DIR) && !mkdir(UPLOADS_DIR, 0755, true) && !is_dir(UPLOADS_DIR)) {
         fail(500, 'Cannot create upload directory.');
     }
 
-    $safeName = 'prod_' . bin2hex(random_bytes(6)) . '_' . time() . '.' . $ext;
     $targetPath = UPLOADS_DIR . $safeName;
 
-    if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
+    if (!move_uploaded_file($tmpPath, $targetPath)) {
         fail(500, 'Failed to save uploaded image.');
     }
 
     return 'uploads/products/' . $safeName;
 }
 
+function parse_bool_flag(mixed $val): bool
+{
+    if (is_bool($val)) return $val;
+    $parsed = filter_var($val, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    return $parsed ?? false;
+}
+
+function insert_product_sizes(PDO $pdo, int $productId, bool $isCoffee, array $incomingSizes, ?string $price12oz, ?string $price16oz, ?string $price22oz): void
+{
+    $insSp = $pdo->prepare('INSERT INTO product_size_prices (product_id, size_code, size_label, size_oz, price) VALUES (?, ?, ?, ?, ?)');
+    if (!empty($incomingSizes)) {
+        $seen = [];
+        foreach ($incomingSizes as $s) {
+            if (!is_array($s)) {
+                fail(422, 'Invalid cup size specification.');
+            }
+            $sOz = as_int($s['oz'] ?? 16, 1, 128);
+            if ($sOz === null) {
+                fail(422, 'Cup size oz must be a positive integer.');
+            }
+            $sTemp = trim((string)($s['temp'] ?? 'Cold'));
+            $isHot = strtolower($sTemp) === 'hot' || str_contains(strtolower((string)($s['label'] ?? '')), 'hot');
+            $sCode = substr(trim((string)(!empty($s['code']) ? $s['code'] : ($sOz . 'oz' . ($isHot ? '_hot' : '')))), 0, 30);
+            $sLabel = substr(trim((string)(!empty($s['label']) ? $s['label'] : ($sOz . 'oz ' . $sTemp))), 0, 50);
+            $sPrice = as_decimal($s['price'] ?? 0, 0.00, 999999.99);
+            if ($sPrice === null || $sCode === '' || $sLabel === '') {
+                fail(422, 'Invalid cup size option data.');
+            }
+            $uniqKey = strtolower($sCode . '|' . $sLabel);
+            if (isset($seen[$uniqKey])) {
+                fail(422, "Duplicate cup size option '{$sLabel}'.");
+            }
+            $seen[$uniqKey] = true;
+            $insSp->execute([$productId, $sCode, $sLabel, $sOz, $sPrice]);
+        }
+    } elseif ($isCoffee && $price12oz !== null && $price16oz !== null) {
+        $insSp->execute([$productId, '12oz', '12oz Hot', 12, $price12oz]);
+        $insSp->execute([$productId, '16oz', '16oz Cold', 16, $price16oz]);
+    } elseif (!$isCoffee && $price16oz !== null && $price22oz !== null) {
+        $insSp->execute([$productId, '16oz', 'Tall', 16, $price16oz]);
+        $insSp->execute([$productId, '22oz', 'Grande', 22, $price22oz]);
+    }
+}
+
 function safe_delete_image(?string $url): void
 {
     if (!$url) return;
+
+    $sb = supabase_storage_config();
+    if ($sb !== null && function_exists('curl_init')) {
+        $publicPrefix = "{$sb['url']}/storage/v1/object/public/{$sb['bucket']}/";
+        if (str_starts_with($url, $publicPrefix)) {
+            $objectName = ltrim(substr($url, strlen($publicPrefix)), '/');
+            if ($objectName !== '' && !str_contains($objectName, '..')) {
+                $endpoint = "{$sb['url']}/storage/v1/object/{$sb['bucket']}/{$objectName}";
+                $ch = curl_init($endpoint);
+                curl_setopt_array($ch, [
+                    CURLOPT_CUSTOMREQUEST  => 'DELETE',
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_TIMEOUT        => 10,
+                    CURLOPT_HTTPHEADER     => supabase_storage_headers($sb['key']),
+                ]);
+                @curl_exec($ch);
+                curl_close($ch);
+            }
+            return;
+        }
+    }
+
     $filename = basename($url);
     if ($filename === '' || $filename === '.' || $filename === '..') return;
     $fullPath = UPLOADS_DIR . $filename;
@@ -275,9 +416,9 @@ switch ($action) {
         $stock    = as_decimal($data['stock_quantity'] ?? 0, 0.00, 999999.99);
         $track    = 1; // Always tracked via raw inventory
 
-        $isFood     = (bool) preg_match('/croffle|pastry|sandwich|snack|meal|dessert|bakery/i', $category);
+        $isFood     = (bool) preg_match('/croffle|coffle|pastry|sandwich|snack|meal|dessert|bakery/i', $category);
         $isBeverage = !$isFood;
-        $hasSizes   = isset($data['has_sizes']) ? (int) (bool) $data['has_sizes'] : ($isBeverage ? 1 : 0);
+        $hasSizes   = isset($data['has_sizes']) ? (int) parse_bool_flag($data['has_sizes']) : ($isBeverage ? 1 : 0);
         $isCoffee   = (strtolower($category) === 'coffee');
         $price12oz  = as_decimal($data['price_12oz'] ?? null, 0.00, 999999.99);
         $price16oz  = as_decimal($data['price_16oz'] ?? null, 0.00, 999999.99);
@@ -299,6 +440,9 @@ switch ($action) {
             $price16oz = null;
             $price22oz = null;
             foreach ($incomingSizes as $s) {
+                if (!is_array($s)) {
+                    fail(422, 'All cup size entries must be valid objects.');
+                }
                 $pVal = as_decimal($s['price'] ?? 0, 0.00, 999999.99);
                 if ($pVal === null) {
                     fail(422, 'All cup size prices must be valid amounts of 0.00 or more.');
@@ -352,55 +496,49 @@ switch ($action) {
         // Handle image upload
         $imageUrl = handle_image_upload($_FILES['image'] ?? null);
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO menu_products (name, category, price, image_url, stock_quantity, track_stock, has_sizes, price_12oz, price_16oz, price_22oz, linked_inventory_id, deduction_amount)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        $stmt->execute([
-            $name,
-            $category,
-            $price ?? ($isCoffee ? $price12oz : $price16oz),
-            $imageUrl,
-            $stock ?? '0.00',
-            $track,
-            $hasSizes,
-            $price12oz,
-            $price16oz,
-            $price22oz,
-            $primaryInvId,
-            $primaryDeduct ?? '0.00'
-        ]);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO menu_products (name, category, price, image_url, stock_quantity, track_stock, has_sizes, price_12oz, price_16oz, price_22oz, linked_inventory_id, deduction_amount)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                $name,
+                $category,
+                $price ?? ($isCoffee ? $price12oz : $price16oz),
+                $imageUrl,
+                $stock ?? '0.00',
+                $track,
+                $hasSizes,
+                $price12oz,
+                $price16oz,
+                $price22oz,
+                $primaryInvId,
+                $primaryDeduct ?? '0.00'
+            ]);
 
-        $newId = (int) $pdo->lastInsertId();
+            $newId = db_last_insert_id($pdo, 'menu_products', 'product_id');
 
-        // Save cup size records in product_size_prices
-        if ($hasSizes) {
-            $insSp = $pdo->prepare('INSERT INTO product_size_prices (product_id, size_code, size_label, size_oz, price) VALUES (?, ?, ?, ?, ?)');
-            if (!empty($incomingSizes)) {
-                foreach ($incomingSizes as $s) {
-                    $sOz = (int) ($s['oz'] ?? 16);
-                    $sTemp = trim((string)($s['temp'] ?? 'Cold'));
-                    $isHot = strtolower($sTemp) === 'hot' || str_contains(strtolower($s['label'] ?? ''), 'hot');
-                    $sCode = !empty($s['code']) ? $s['code'] : ($sOz . 'oz' . ($isHot ? '_hot' : ''));
-                    $sLabel = !empty($s['label']) ? trim($s['label']) : ($sOz . 'oz ' . $sTemp);
-                    $sPrice = as_decimal($s['price'] ?? 0, 0.00, 999999.99) ?? '0.00';
-                    $insSp->execute([$newId, $sCode, $sLabel, $sOz, $sPrice]);
+            // Save cup size records in product_size_prices
+            if ($hasSizes) {
+                insert_product_sizes($pdo, $newId, $isCoffee, $incomingSizes, $price12oz, $price16oz, $price22oz);
+            }
+
+            // Save linked ingredients
+            if (!empty($incomingIngs)) {
+                $insIng = $pdo->prepare('INSERT INTO product_ingredients (product_id, item_id, deduction_amount) VALUES (?, ?, ?)');
+                foreach ($incomingIngs as $itemId => $amt) {
+                    $insIng->execute([$newId, $itemId, $amt]);
                 }
-            } elseif ($isCoffee && $price12oz !== null && $price16oz !== null) {
-                $insSp->execute([$newId, '12oz', '12oz Hot', 12, $price12oz]);
-                $insSp->execute([$newId, '16oz', '16oz Cold', 16, $price16oz]);
-            } elseif (!$isCoffee && $price16oz !== null && $price22oz !== null) {
-                $insSp->execute([$newId, '16oz', 'Tall', 16, $price16oz]);
-                $insSp->execute([$newId, '22oz', 'Grande', 22, $price22oz]);
             }
-        }
-
-        // Save linked ingredients
-        if (!empty($incomingIngs)) {
-            $insIng = $pdo->prepare('INSERT INTO product_ingredients (product_id, item_id, deduction_amount) VALUES (?, ?, ?)');
-            foreach ($incomingIngs as $itemId => $amt) {
-                $insIng->execute([$newId, $itemId, $amt]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
             }
+            safe_delete_image($imageUrl);
+            if ($e instanceof ApiError) throw $e;
+            fail(422, 'Failed to save product: verify ingredient IDs and cup size options.');
         }
 
         audit_log(
@@ -440,9 +578,9 @@ switch ($action) {
         $stock    = as_decimal($data['stock_quantity'] ?? $existing['stock_quantity'], 0.00, 999999.99);
         $track    = 1;
 
-        $isFood     = (bool) preg_match('/croffle|pastry|sandwich|snack|meal|dessert|bakery/i', $category);
+        $isFood     = (bool) preg_match('/croffle|coffle|pastry|sandwich|snack|meal|dessert|bakery/i', $category);
         $isBeverage = !$isFood;
-        $hasSizes   = isset($data['has_sizes']) ? (int) (bool) $data['has_sizes'] : (int) ($existing['has_sizes'] ?? ($isBeverage ? 1 : 0));
+        $hasSizes   = isset($data['has_sizes']) ? (int) parse_bool_flag($data['has_sizes']) : (int) ($existing['has_sizes'] ?? ($isBeverage ? 1 : 0));
         $isCoffee   = (strtolower($category) === 'coffee');
         $price12oz  = as_decimal($data['price_12oz'] ?? $existing['price_12oz'], 0.00, 999999.99);
         $price16oz  = as_decimal($data['price_16oz'] ?? $existing['price_16oz'], 0.00, 999999.99);
@@ -464,6 +602,9 @@ switch ($action) {
             $price16oz = null;
             $price22oz = null;
             foreach ($incomingSizes as $s) {
+                if (!is_array($s)) {
+                    fail(422, 'All cup size entries must be valid objects.');
+                }
                 $pVal = as_decimal($s['price'] ?? 0, 0.00, 999999.99);
                 if ($pVal === null) {
                     fail(422, 'All cup size prices must be valid amounts of 0.00 or more.');
@@ -494,6 +635,9 @@ switch ($action) {
         if ($name === '' || strlen($name) > 100) {
             fail(422, 'Product name is required (max 100 characters).');
         }
+        if ($category === '' || strlen($category) > 50) {
+            fail(422, 'Product category is required (max 50 characters).');
+        }
         if ($price === null && !$hasSizes) {
             fail(422, 'Price must be a valid amount of 0.00 or more.');
         }
@@ -519,69 +663,70 @@ switch ($action) {
         }
 
         $imageUrl = $existing['image_url'];
+        $imageToDeleteAfterCommit = null;
         $newUploaded = handle_image_upload($_FILES['image'] ?? null);
         if ($newUploaded !== null) {
-            safe_delete_image($existing['image_url']);
+            $imageToDeleteAfterCommit = $existing['image_url'];
             $imageUrl = $newUploaded;
         } elseif (!empty($data['remove_image'])) {
-            safe_delete_image($existing['image_url']);
+            $imageToDeleteAfterCommit = $existing['image_url'];
             $imageUrl = null;
         }
 
-        $stmt = $pdo->prepare(
-            'UPDATE menu_products
-                SET name = ?, category = ?, price = ?, image_url = ?,
-                    stock_quantity = ?, track_stock = ?, has_sizes = ?, price_12oz = ?, price_16oz = ?, price_22oz = ?,
-                    linked_inventory_id = ?, deduction_amount = ?
-              WHERE product_id = ?'
-        );
-        $stmt->execute([
-            $name,
-            $category,
-            $price ?? ($isCoffee ? $price12oz : $price16oz),
-            $imageUrl,
-            $stock ?? '0.00',
-            $track,
-            $hasSizes,
-            $price12oz,
-            $price16oz,
-            $price22oz,
-            $primaryInvId,
-            $primaryDeduct ?? '0.00',
-            $productId
-        ]);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'UPDATE menu_products
+                    SET name = ?, category = ?, price = ?, image_url = ?,
+                        stock_quantity = ?, track_stock = ?, has_sizes = ?, price_12oz = ?, price_16oz = ?, price_22oz = ?,
+                        linked_inventory_id = ?, deduction_amount = ?
+                  WHERE product_id = ?'
+            );
+            $stmt->execute([
+                $name,
+                $category,
+                $price ?? ($isCoffee ? $price12oz : $price16oz),
+                $imageUrl,
+                $stock ?? '0.00',
+                $track,
+                $hasSizes,
+                $price12oz,
+                $price16oz,
+                $price22oz,
+                $primaryInvId,
+                $primaryDeduct ?? '0.00',
+                $productId
+            ]);
 
-        // Sync product_size_prices table
-        $pdo->prepare('DELETE FROM product_size_prices WHERE product_id = ?')->execute([$productId]);
-        if ($hasSizes) {
-            $insSp = $pdo->prepare('INSERT INTO product_size_prices (product_id, size_code, size_label, size_oz, price) VALUES (?, ?, ?, ?, ?)');
-            if (!empty($incomingSizes)) {
-                foreach ($incomingSizes as $s) {
-                    $sOz = (int) ($s['oz'] ?? 16);
-                    $sTemp = trim((string)($s['temp'] ?? 'Cold'));
-                    $isHot = strtolower($sTemp) === 'hot' || str_contains(strtolower($s['label'] ?? ''), 'hot');
-                    $sCode = !empty($s['code']) ? $s['code'] : ($sOz . 'oz' . ($isHot ? '_hot' : ''));
-                    $sLabel = !empty($s['label']) ? trim($s['label']) : ($sOz . 'oz ' . $sTemp);
-                    $sPrice = as_decimal($s['price'] ?? 0, 0.00, 999999.99) ?? '0.00';
-                    $insSp->execute([$productId, $sCode, $sLabel, $sOz, $sPrice]);
-                }
-            } elseif ($isCoffee && $price12oz !== null && $price16oz !== null) {
-                $insSp->execute([$productId, '12oz', '12oz Hot', 12, $price12oz]);
-                $insSp->execute([$productId, '16oz', '16oz Cold', 16, $price16oz]);
-            } elseif (!$isCoffee && $price16oz !== null && $price22oz !== null) {
-                $insSp->execute([$productId, '16oz', 'Tall', 16, $price16oz]);
-                $insSp->execute([$productId, '22oz', 'Grande', 22, $price22oz]);
+            // Sync product_size_prices table
+            $pdo->prepare('DELETE FROM product_size_prices WHERE product_id = ?')->execute([$productId]);
+            if ($hasSizes) {
+                insert_product_sizes($pdo, $productId, $isCoffee, $incomingSizes, $price12oz, $price16oz, $price22oz);
             }
+
+            if ($incomingIngs !== null) {
+                $pdo->prepare('DELETE FROM product_ingredients WHERE product_id = ?')->execute([$productId]);
+                if (!empty($incomingIngs)) {
+                    $insIng = $pdo->prepare('INSERT INTO product_ingredients (product_id, item_id, deduction_amount) VALUES (?, ?, ?)');
+                    foreach ($incomingIngs as $itemId => $amt) {
+                        $insIng->execute([$productId, $itemId, $amt]);
+                    }
+                }
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if ($newUploaded !== null) {
+                safe_delete_image($newUploaded);
+            }
+            if ($e instanceof ApiError) throw $e;
+            fail(422, 'Failed to update product: verify ingredient IDs and cup size options.');
         }
 
-        if ($incomingIngs !== null) {
-            $pdo->prepare('DELETE FROM product_ingredients WHERE product_id = ?')->execute([$productId]);
-            if (!empty($incomingIngs)) {
-                $insIng = $pdo->prepare('INSERT INTO product_ingredients (product_id, item_id, deduction_amount) VALUES (?, ?, ?)');
-                foreach ($incomingIngs as $itemId => $amt) {
-                    $insIng->execute([$productId, $itemId, $amt]);
-                }
-            }
+        if ($imageToDeleteAfterCommit !== null) {
+            safe_delete_image($imageToDeleteAfterCommit);
         }
 
         audit_log(
@@ -613,20 +758,29 @@ switch ($action) {
             fail(404, 'Product not found.');
         }
 
-        // Preserve snapshot name and unit_price in past transactions before unlinking
-        $pdo->prepare(
-            'UPDATE transaction_items
-                SET product_name = COALESCE(product_name, ?),
-                    unit_price   = CASE WHEN unit_price = 0 THEN ? ELSE unit_price END
-              WHERE product_id = ?'
-        )->execute([$row['name'], $row['price'], $productId]);
+        $pdo->beginTransaction();
+        try {
+            // Preserve snapshot name and unit_price in past transactions before unlinking
+            $pdo->prepare(
+                'UPDATE transaction_items
+                    SET product_name = COALESCE(product_name, ?),
+                        unit_price   = CASE WHEN unit_price = 0 THEN ? ELSE unit_price END
+                  WHERE product_id = ?'
+            )->execute([$row['name'], $row['price'], $productId]);
 
-        // Unlink from past transactions so deletion never violates foreign keys or destroys sales history
-        $pdo->prepare('UPDATE transaction_items SET product_id = NULL WHERE product_id = ?')->execute([$productId]);
+            // Unlink from past transactions so deletion never violates foreign keys or destroys sales history
+            $pdo->prepare('UPDATE transaction_items SET product_id = NULL WHERE product_id = ?')->execute([$productId]);
+
+            $pdo->prepare('DELETE FROM menu_products WHERE product_id = ?')->execute([$productId]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            fail(409, 'Failed to delete product cleanly.');
+        }
 
         safe_delete_image($row['image_url']);
-
-        $pdo->prepare('DELETE FROM menu_products WHERE product_id = ?')->execute([$productId]);
 
         audit_log(
             'catalog',

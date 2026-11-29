@@ -40,5 +40,6 @@ try {
     $report['execution_time_ms'] = round((microtime(true) - $perfStart) * 1000.0, 2);
     send_json($report);
 } catch (Throwable $e) {
-    fail(500, 'Predictive forecasting error: ' . $e->getMessage());
+    error_log('[CafeFlow Predictive API] ' . $e->getMessage());
+    fail(500, 'Unable to compute predictive forecast right now. Please try again.');
 }

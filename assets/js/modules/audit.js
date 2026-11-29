@@ -62,8 +62,14 @@ window.CafeFlow = window.CafeFlow || {};
       params.set('offset', offset);
 
       const res = await fetch(`api/audit_api.php?${params}`, {
-        signal: request.signal, headers: { Accept: 'application/json' }
+        signal: request.signal,
+        cache: 'no-store',
+        headers: { Accept: 'application/json' }
       });
+      if (res.status === 401) {
+        window.location.href = 'login.php?timeout=1';
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (request.signal.aborted) return;
       if (!res.ok || !data?.success) {

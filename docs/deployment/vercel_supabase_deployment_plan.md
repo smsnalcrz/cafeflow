@@ -1,60 +1,51 @@
 # CafeFlow POS — Vercel + Supabase Deployment Readiness & Migration Plan
 
-## 1. Executive Verdict: **NOT READY AS-IS**
+## 1. Executive Verdict: **CODEBASE PORTED — READY FOR CLOUD PROVISIONING**
 
-CafeFlow is currently built for a **local stateful LAMP/XAMPP stack** (Apache + PHP `8.2` file-based sessions + MariaDB/MySQL + local filesystem + Python CLI subprocess). Deploying directly to **Vercel + Supabase** without adaptation will fail on runtime, database dialect, sessions, file uploads, and Excel exports.
+CafeFlow originally targeted a **local stateful LAMP/XAMPP stack** (Apache + PHP `8.2` file-based sessions + MariaDB/MySQL + local filesystem). The codebase has now been refactored cleanly for **dual-mode compatibility** (`DB_DRIVER=mysql` for local XAMPP development, and `DB_DRIVER=pgsql` + `vercel-php` + Supabase PostgreSQL/Storage for serverless cloud deployment).
 
-> **Important:** There is **no** `vercel.json`, `composer.json`, or `package.json` in the repository today. Meanwhile, Supabase provides **PostgreSQL** (not MySQL/MariaDB), and Vercel provides **ephemeral, read-only serverless functions** with no first-party native PHP runtime.
+> **Important Remaining Manual Step:** Provisioning live Supabase credentials (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`), importing [`database/schema_postgres.sql`](../../database/schema_postgres.sql), setting Vercel Environment Variables, and testing live against Supabase (`pdo_pgsql` is not loaded in local XAMPP PHP CLI) must be completed in your Vercel & Supabase dashboards before cutover.
 
-### Subsystem Readiness Matrix
+### Subsystem Alignment Matrix
 
 | Subsystem | Current Implementation | Vercel + Supabase Compatibility | Status |
 |---|---|---|---|
-| **App Runtime & Routing** | Multi-page PHP (`index.php`, `login.php`, `logout.php`, `api/*.php`) | Needs `vercel-php` community runtime + `vercel.json` rewrites (or backend port to Node/Next.js) | **Blocked** |
-| **Database Engine** | `pdo_mysql` ([core/db.php](../../core/db.php)), 16 MySQL tables ([database/schema.sql](../../database/schema.sql)), 74+ MySQL-specific queries | Supabase runs **PostgreSQL**; requires schema translation, SQL dialect rewrite, & `pdo_pgsql` | **Blocked** |
-| **Auth & Sessions** | File-backed `$_SESSION` ([core/auth.php](../../core/auth.php)), HTTP check lacks `X-Forwarded-Proto` | Serverless functions do not share local `/tmp` sessions across invocations | **Blocked** |
-| **2FA Encryption** | `CAFEFLOW_2FA_KEY` env var with auto-generated `core/.2fa_key` fallback ([core/totp.php](../../core/totp.php)) | `core/` is read-only on Vercel; works **only if** `CAFEFLOW_2FA_KEY` is set in env | **Needs Env Config** |
-| **Product Image Uploads** | Local `uploads/products/` via `move_uploaded_file()` ([api/products_api.php](../../api/products_api.php)) | Vercel runtime disk is ephemeral/read-only; must move to **Supabase Storage** | **Blocked** |
-| **Excel / CSV Exports** | `@exec('python ...')` calling `openpyxl` + `pymysql` ([api/export_excel.php](../../api/export_excel.php), [core/excel_generator.py](../../core/excel_generator.py)) | Python + `openpyxl` unavailable on Vercel PHP; `sales`/`inventory` fail unless CSV fallback is default | **Partial (Needs Fallback)** |
-| **Predictive Analytics** | PHP ML math ([core/predictive_engine.php](../../core/predictive_engine.php)) + [core/predictive_csv_fallback.php](../../core/predictive_csv_fallback.php) | Math is pure PHP, but SQL uses `DAYOFWEEK()`, `HOUR()`, `DATE()` + backticks | **Needs SQL Port** |
-| **Frontend UI & Charts** | Vanilla JS, CSS, local vendored Chart.js ([views/layouts/head.php](../../views/layouts/head.php)) | Static assets serve cleanly on Vercel CDN | **Ready** |
+| **App Runtime & Routing** | PHP `8.2` endpoints (`index.php`, `login.php`, `logout.php`, `api/*.php`) + [`vercel.json`](../../vercel.json) | Configured for `vercel-php@0.7.3` with static `/assets/**` CDN & blocked internal paths | **Configured** |
+| **Database Engine** | Dual `mysql` / `pgsql` PDO layer ([core/db.php](../../core/db.php)) + [`database/schema_postgres.sql`](../../database/schema_postgres.sql) | Parses `DATABASE_URL` / `SUPABASE_DB_URL` (`sslmode=require`, `SET TIME ZONE 'Asia/Manila'`, Supavisor `6543` support) + all MySQL-only SQL ported | **Code Ready** |
+| **Auth & Sessions** | `CafeFlowDbSessionHandler` (`php_sessions`) + `is_https_request()` (`X-Forwarded-Proto`) ([core/auth.php](../../core/auth.php)) | Serverless-safe DB-backed PHP sessions enabled automatically on `pgsql` / `SESSION_DRIVER=db` / Vercel | **Code Ready** |
+| **2FA Encryption** | `CAFEFLOW_2FA_KEY` env var with production/read-only strict guard ([core/totp.php](../../core/totp.php)) | Fails loudly in serverless/read-only containers unless `CAFEFLOW_2FA_KEY` is configured | **Needs Env Config** |
+| **Product Image Uploads** | Supabase Storage REST uploader with local fallback ([api/products_api.php](../../api/products_api.php)) | Uploads & deletes via `${SUPABASE_URL}/storage/v1/object/<bucket>/...` when Supabase keys are set | **Code Ready (Needs Bucket)** |
+| **Excel / CSV Exports** | Primary pure-PHP OpenXML `.xlsx` ([core/xlsx_generator.php](../../core/xlsx_generator.php) via `ZipArchive`), automatic CSV fallback ([api/export_excel.php](../../api/export_excel.php)) | Works without Python/PyMySQL; serverless skips `exec('python')` and falls back to UTF-8 BOM CSV if `ZipArchive` fails | **Ready** |
+| **Predictive Analytics** | Pure PHP ML decomposition + driver-portable SQL ([core/predictive_engine.php](../../core/predictive_engine.php)) | Uses cross-DB date/hour extraction helpers and PHP calendar mapping (`GROUP BY` Postgres strict compatible) | **Code Ready** |
+| **Audit Trail & Outbox** | Immutable DB logs + structured `error_log()` JSON fallback on read-only FS ([core/audit.php](../../core/audit.php)) | Streams JSON fallback directly to Vercel Runtime Logs (`stderr`) instead of writing local `.jsonl` on serverless | **Code Ready** |
+| **Security & Static Assets** | Vanilla JS/CSS + local Chart.js `4.4.4`, `.htaccess` defense-in-depth + [`vercel.json`](../../vercel.json) path blocks | Static assets serve via CDN; `core/`, `database/`, `tools/`, `docs/`, `views/` blocked | **Ready** |
 
 ---
 
-## 2. Specific Technical Blockers Found in Codebase
+## 2. Implemented Codebase Architecture for Dual Local + Cloud Operation
 
-### A. Database Dialect & Connection (`MySQL` -> `Supabase Postgres`)
-1. **PDO Driver & Session Settings** ([core/db.php](../../core/db.php)):
-   - Hardcodes `'mysql:host=...'`, tries ports `3307` / `3306`, writes `cafeflow_db_port.cache` to temp disk, and runs MySQL-only `SET time_zone = '+08:00'`.
-   - Must switch to `pgsql:host=...;port=6543;dbname=postgres;sslmode=require` (via `DATABASE_URL` / `DB_URL`) and run `SET TIME ZONE 'Asia/Manila'`.
-2. **Schema & Runtime Migrations** ([database/schema.sql](../../database/schema.sql), [core/schema_migrations.php](../../core/schema_migrations.php)):
-   - Uses `INT UNSIGNED AUTO_INCREMENT`, `TINYINT(1)`, `ENUM('Pending','Completed','Cancelled','Voided')`, `ENGINE=InnoDB`, `SHOW TABLES`, `SHOW COLUMNS`, `MODIFY COLUMN`, and `DROP TEMPORARY TABLE`.
-3. **MySQL-Only SQL Across APIs (74+ occurrences)**:
-   - `ON DUPLICATE KEY UPDATE` ([api/heartbeat.php](../../api/heartbeat.php), [api/manual_waste.php](../../api/manual_waste.php), [core/auth.php](../../core/auth.php)) -> rewrite to PostgreSQL `ON CONFLICT (...) DO UPDATE SET ...`.
-   - `INSERT IGNORE` -> rewrite to `INSERT ... ON CONFLICT DO NOTHING`.
-   - `DATE_FORMAT(...)`, `DAYOFWEEK(...)`, `HOUR(...)`, `CURDATE()`, `NOW(3)` ([api/report.php](../../api/report.php), [api/waste_api.php](../../api/waste_api.php), [core/predictive_engine.php](../../core/predictive_engine.php), [core/audit.php](../../core/audit.php)) -> rewrite to `TO_CHAR(...)`, `EXTRACT(DOW FROM ...)`, `EXTRACT(HOUR FROM ...)`, `CURRENT_DATE`, `NOW()`.
-   - Backtick identifiers (e.g., `` `timestamp` ``, `` `status` ``) -> double-quotes or unquoted standard column names.
+### A. Database Dialect & Connection (`core/db.php` & `database/schema_postgres.sql`)
+1. **Dual PDO Driver & Supavisor Pooler Support ([core/db.php](../../core/db.php))**:
+   - Detects `DB_DRIVER=pgsql|mysql` or infers `pgsql` automatically from `DATABASE_URL` / `SUPABASE_DB_URL` (`postgres://` / `postgresql://`).
+   - Enforces `sslmode=require` on non-local PostgreSQL hosts, sets `SET TIME ZONE 'Asia/Manila'`, enables `PDO::ATTR_EMULATE_PREPARES=true` on Supavisor Transaction Pooler port `6543`, skips temp port cache files in serverless mode, and disables MySQL-only `ensure_schema()` runtime checks on `pgsql`.
+2. **Portable PostgreSQL Schema ([database/schema_postgres.sql](../../database/schema_postgres.sql))**:
+   - Defines all 16 core tables + `php_sessions` with `GENERATED BY DEFAULT AS IDENTITY`, `SMALLINT CHECK (IN (0, 1))`, `TEXT CHECK (...)`, `JSONB`, `TIMESTAMP(0)`/`TIMESTAMP(3)`, `set_updated_at()` triggers, Row Level Security (`ENABLE ROW LEVEL SECURITY` with no public anon/authenticated policies), starter seed data, and `setval()` sequence synchronization.
+3. **Cross-DB SQL Portability Helpers (`core/db.php` -> all `api/` & `core/` modules)**:
+   - Replaced MySQL-only `ON DUPLICATE KEY UPDATE`, `DATE_FORMAT()`, `DAYOFWEEK()`, `HOUR()`, `MONTH()`, `YEAR()`, `DATE()`, `CURDATE()`, `NOW(3)`, `TIMESTAMPDIFF()`, `DATE_SUB()`, `CAST(... AS SIGNED)`, `IF()`, case-insensitive `LIKE`, `$pdo->lastInsertId()` without sequence, `1062` unique check, double-quoted string literals (`"daily"`, `"hourly"`, `"password"`), and backticks across:
+     - [core/auth.php](../../core/auth.php), [core/audit.php](../../core/audit.php), [core/recipe_engine.php](../../core/recipe_engine.php), [core/predictive_engine.php](../../core/predictive_engine.php), [core/xlsx_generator.php](../../core/xlsx_generator.php), [core/legacy_excel_fallback.php](../../core/legacy_excel_fallback.php)
+     - [api/heartbeat.php](../../api/heartbeat.php), [api/manual_waste.php](../../api/manual_waste.php), [api/audit_api.php](../../api/audit_api.php), [api/fetch_queue.php](../../api/fetch_queue.php), [api/checkout.php](../../api/checkout.php), [api/accounts_api.php](../../api/accounts_api.php), [api/inventory_api.php](../../api/inventory_api.php), [api/products_api.php](../../api/products_api.php), [api/report.php](../../api/report.php), [api/transactions_api.php](../../api/transactions_api.php), [api/waste_api.php](../../api/waste_api.php)
+4. **Historical Data Exporter ([tools/export_postgres_seed.php](../../tools/export_postgres_seed.php))**:
+   - Exports live local MariaDB tables into an idempotent PostgreSQL import script (`ON CONFLICT DO NOTHING` + `setval()` sequence sync), supporting `--clean-ledger` and `--supabase-url` image URL rewriting.
 
-### B. Stateless Runtime & Auth (`Vercel Serverless`)
-1. **Sessions** ([core/auth.php](../../core/auth.php)):
-   - Default PHP file sessions break across Vercel serverless containers.
-   - Replace with either:
-     - **PostgreSQL-backed PHP `SessionHandlerInterface`** storing sessions in a `php_sessions` table in Supabase, **or**
-     - **Stateless HMAC/JWT-signed `HttpOnly` session cookie** paired with the existing `user_sessions` revocation check (keeping `pending_2fa` and `pending_password_reset` in signed tokens or DB).
-2. **Reverse-Proxy HTTPS Detection** ([core/auth.php](../../core/auth.php#L34-L35)):
-   - Currently checks only `$_SERVER['HTTPS']` and `SERVER_PORT == 443`. Behind Vercel's edge proxy, PHP sees HTTP unless `($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'` is checked; otherwise `secure` session cookies won't be marked `Secure`.
-3. **2FA Secret Encryption** ([core/totp.php](../../core/totp.php#L121-L140)):
-   - Cannot write `core/.2fa_key` at runtime. `CAFEFLOW_2FA_KEY` **must** be configured in Vercel Environment Variables (if unset on Vercel, fail loudly instead of generating a transient random key).
-
-### C. File Storage & Exports
-1. **Product Uploads** ([api/products_api.php](../../api/products_api.php#L17-L223)):
-   - Existing files in [uploads/products/](../../uploads/products/) can be bundled or uploaded to a public **Supabase Storage** bucket (`product-images`).
-   - New product uploads must upload via Supabase Storage REST API (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`) instead of `move_uploaded_file()`.
-2. **Audit Fallback Outbox** ([core/audit.php](../../core/audit.php#L91-L108)):
-   - Writing JSONL outbox files to local disk only survives within a single `/tmp` warm instance; log to `stderr` (`error_log`) so Vercel captures it in Runtime Logs.
-3. **Excel Export** ([api/export_excel.php](../../api/export_excel.php)):
-   - `predictive` already falls back to [core/predictive_csv_fallback.php](../../core/predictive_csv_fallback.php) when Python is missing.
-   - `sales` and `inventory` exports currently return HTTP `500` when Python fails unless `?legacy=1` is passed; update [api/export_excel.php](../../api/export_excel.php) to default to [core/legacy_excel_fallback.php](../../core/legacy_excel_fallback.php) (or add SheetJS client-side `.xlsx` generation) so all exports work out-of-the-box without Python.
+### B. Stateless Runtime, Storage & Exports
+1. **Stateless Sessions ([core/auth.php](../../core/auth.php))**:
+   - `CafeFlowDbSessionHandler` persists session state (`user_id`, `csrf_token`, `pending_2fa`, `pending_password_reset`) in `php_sessions`.
+   - `is_https_request()` honors `HTTP_X_FORWARDED_PROTO` / `HTTP_X_FORWARDED_SSL` behind Vercel's edge proxy.
+   - `get_client_ip()` honors `HTTP_X_REAL_IP` / `HTTP_X_FORWARDED_FOR` in serverless mode while keeping local `REMOTE_ADDR` strict against spoofed headers.
+2. **Cloud Image Storage ([api/products_api.php](../../api/products_api.php))**:
+   - When `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured, `handle_image_upload()` uploads validated images to `${SUPABASE_URL}/storage/v1/object/${bucket}/${filename}` and stores the public URL; `safe_delete_image()` cleans up deleted/replaced cloud objects automatically.
+3. **Pure-PHP `.xlsx` Workbooks ([api/export_excel.php](../../api/export_excel.php), [core/xlsx_generator.php](../../core/xlsx_generator.php))**:
+   - `core/xlsx_generator.php` generates full multi-sheet OpenXML `.xlsx` workbooks (`Sales`, `Inventory`, `Predictive`) directly in PHP via `ZipArchive` (no Python required), falling back cleanly to dependency-free CSV exports if `ZipArchive` is unavailable. (Legacy Print PDF was intentionally removed, and reporting uses a unified ledger without a live/mock filter toggle.)
 
 ---
 
@@ -62,67 +53,38 @@ CafeFlow is currently built for a **local stateful LAMP/XAMPP stack** (Apache + 
 
 ```mermaid
 flowchart LR
-    Client["Browser / POS Tablet (HTTPS)"] --> Edge["Vercel Edge Network & Static CDN (/assets)"]
-    Edge --> PHP["Vercel Serverless Functions (vercel-php 8.2: index.php, login.php, api/*.php)"]
-    PHP -->|PDO pgsql + SSL| Pooler["Supabase Connection Pooler (Supavisor)"]
-    Pooler --> PG["Supabase PostgreSQL (16 tables + php_sessions)"]
+    Client["Browser / POS Tablet (HTTPS)"] --> Edge["Vercel Edge Network & Static CDN (/assets, /uploads)"]
+    Edge --> PHP["Vercel Serverless Functions (vercel-php@0.7.3: index.php, login.php, api/*.php)"]
+    PHP -->|PDO pgsql + SSL| Pooler["Supabase Connection Pooler (Supavisor :6543)"]
+    Pooler --> PG["Supabase PostgreSQL (16 core tables + php_sessions)"]
     PHP -->|REST API Upload| Storage["Supabase Storage (product-images bucket)"]
     Client -->|Public Image URLs| Storage
 ```
 
-> **Hosting Alternative Worth Considering:** Because Vercel's PHP support relies on a community runtime (`vercel-php`) with cold starts and no native `pdo_pgsql` guarantee across all PHP versions without verifying the layer, keeping **Supabase PostgreSQL + Storage** and deploying the PHP app to a container/PHP PaaS (e.g., Railway, Render, or Fly.io with a `Dockerfile` + `pdo_pgsql` + `python3-openpyxl`) avoids `vercel-php` limits while keeping zero runtime compromises. If **Vercel + Supabase** is strictly required, follow the phased plan below.
-
 ---
 
-## 4. Phased Implementation Plan (Vercel + Supabase)
+## 4. Remaining Cloud Cutover Steps
 
-### Phase 1: Database Migration to Supabase PostgreSQL
-1. Author PostgreSQL schema `database/schema_postgres.sql`:
-   - Map `INT UNSIGNED AUTO_INCREMENT` -> `BIGSERIAL` / `INTEGER GENERATED BY DEFAULT AS IDENTITY`.
-   - Map `TINYINT(1)` -> `BOOLEAN` (or `SMALLINT` if keeping `0`/`1` binds intact for minimal PHP diff).
-   - Map `ENUM(...)` -> `TEXT CHECK (status IN (...))`.
-   - Add `php_sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at BIGINT NOT NULL)` for stateless PHP sessions.
-2. Migrate historical data from local MariaDB (`cafeflow`) to Supabase PostgreSQL (export CSV/SQL or run a PHP migration script reading local PDO `mysql:` and batch-inserting into Supabase PDO `pgsql:`, resetting `SEQUENCE` values with `setval()`).
-3. Update [core/db.php](../../core/db.php):
-   - Parse `DATABASE_URL` / `SUPABASE_DB_URL` (`pgsql` driver, `sslmode=require`, `Asia/Manila` timezone).
-   - Keep local MySQL compatibility via `DB_DRIVER=mysql|pgsql` so local XAMPP dev continues working if needed.
+### Step 1: Supabase Provisioning & Data Import
+1. Create a Supabase project (e.g., `ap-southeast-1` Singapore).
+2. Run [`database/schema_postgres.sql`](../../database/schema_postgres.sql) via Supabase SQL Editor or Direct connection (`port 5432`).
+3. Optional historical/mock ledger migration:
+   - Run `php tools/export_postgres_seed.php --output=tmp/supabase_seed.sql --supabase-url=https://<project-ref>.supabase.co` (add `--clean-ledger` to omit seeded 2025–2026 transactions).
+   - Import `tmp/supabase_seed.sql` into Supabase (`port 5432`).
+4. Create public bucket `product-images` in Supabase Storage and upload [`uploads/products/`](../../uploads/products/).
 
-### Phase 2: SQL Dialect Portability Pass
-Convert the 74+ MySQL-specific SQL constructs in PHP to ANSI/PostgreSQL-compatible queries:
-- [core/predictive_engine.php](../../core/predictive_engine.php): `DAYOFWEEK()`, `HOUR()`, `DATE()`, backticks.
-- [api/report.php](../../api/report.php): `DATE_FORMAT()`, `HOUR()`, `COALESCE` / boolean comparisons.
-- [api/waste_api.php](../../api/waste_api.php) & [api/manual_waste.php](../../api/manual_waste.php): `CURDATE()`, `HOUR(NOW())`, `ON DUPLICATE KEY UPDATE`.
-- [api/heartbeat.php](../../api/heartbeat.php), [core/auth.php](../../core/auth.php), [core/audit.php](../../core/audit.php): `ON DUPLICATE KEY UPDATE`, `NOW(3)`.
-- Disable runtime DDL checks unless `DB_DRIVER === 'mysql'` and `RUN_MIGRATIONS_ON_BOOT` is explicitly set.
+### Step 2: Vercel Environment Variables & Deploy
+Set these in **Vercel -> Project Settings -> Environment Variables** (Production & Preview), matching [`.env.example`](../../.env.example):
+- `APP_ENV=production`
+- `DB_DRIVER=pgsql`
+- `DATABASE_URL=<supavisor-transaction-pooler-uri>:6543/postgres?sslmode=require`
+- `SESSION_DRIVER=db`
+- `CAFEFLOW_2FA_KEY=<strong-64-hex-secret>`
+- `SUPABASE_URL=https://<project-ref>.supabase.co`
+- `SUPABASE_SERVICE_ROLE_KEY=<service-role-secret>`
+- `SUPABASE_STORAGE_BUCKET=product-images`
 
-### Phase 3: Stateless Auth, Uploads & Exports
-1. **Sessions ([core/auth.php](../../core/auth.php))**:
-   - Register a `DbSessionHandler` (`session_set_save_handler`) backed by `php_sessions` in Supabase whenever `DB_DRIVER === 'pgsql'` or `SESSION_DRIVER=db`.
-   - Honor `HTTP_X_FORWARDED_PROTO === 'https'` for the `Secure` cookie flag.
-2. **Storage ([api/products_api.php](../../api/products_api.php))**:
-   - Upload existing files in [uploads/products/](../../uploads/products/) to a public Supabase Storage bucket `product-images`.
-   - Update `handle_product_image_upload()` to `POST` multipart bytes to `${SUPABASE_URL}/storage/v1/object/product-images/...` using `SUPABASE_SERVICE_ROLE_KEY`, storing the public URL in `menu_products.image_url`.
-3. **Exports ([api/export_excel.php](../../api/export_excel.php))**:
-   - When Python is unavailable (`$returnCode !== 0`), fall back automatically to [core/legacy_excel_fallback.php](../../core/legacy_excel_fallback.php) for `sales`/`inventory` too (matching `predictive`), or generate `.xlsx` client-side.
-
-### Phase 4: Vercel Configuration & Security Hardening
-1. Create `vercel.json`:
-   - Configure `vercel-php` runtime for `index.php`, `login.php`, `logout.php`, and `api/*.php` (setting `APP_ENV=production`).
-   - Route `/assets/**` directly via Vercel CDN and keep `core/`, `database/`, `tools/`, `views/` unroutable publicly.
-   - Verify `pdo_pgsql` and `openssl` extensions are enabled in the chosen `vercel-php` version.
-2. Configure **Vercel Project Environment Variables**:
-   - `DB_DRIVER=pgsql`
-   - `DATABASE_URL` (Supabase Transaction Pooler connection string with `?sslmode=require`)
-   - `CAFEFLOW_2FA_KEY` (strong 32+ char secret)
-   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (server-side Storage uploads)
-   - `SESSION_DRIVER=db`
-3. Security pre-flight before going live:
-   - Rotate default seeded passwords / 2FA secrets in `users` before public deployment.
-   - Decide whether seeded 2025–2026 demo transactions should be included in Supabase or purged (`is_mock` / clean POS ledger).
-
-### Phase 5: Deployment Verification Checklist
-- Run `tools/run_all_suites.php` against the Supabase PostgreSQL database (`12/12` suites passing).
-- Verify login, session persistence across page reloads, CSRF tokens, 2FA setup/verification, and role isolation (`barista` vs `manager`).
-- Complete a test checkout + inventory deduction + void flow (`api/checkout.php`, `api/complete_order.php`, `api/cancel_order.php`).
-- Upload a new product image and verify it loads from Supabase Storage.
-- Open Reports, Waste, and Predictive Analytics across all 4 horizons and test export downloads.
+### Step 3: Post-Deploy Verification
+- Rotate default starter passwords (`barista`, `manager`, `tan_smsn`) before public traffic.
+- Run [`tools/run_all_suites.php`](../../tools/run_all_suites.php) against a Supabase staging/preview DB (`pdo_pgsql` enabled) and verify `12/12` suites pass.
+- Smoke-test login, session persistence across reloads, 2FA enrollment/login, POS checkout + completion + void (`api/checkout.php`, `api/complete_order.php`, `api/cancel_order.php`), product image upload to Supabase Storage, Reports, Waste, Audit Log, Predictive Analytics, and `.xlsx` export downloads.

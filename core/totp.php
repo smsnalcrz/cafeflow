@@ -118,7 +118,7 @@ function totp_base32_decode(string $b32): string
  */
 function totp_get_master_key(): string
 {
-    $envKey = getenv('CAFEFLOW_2FA_KEY') ?: ($_ENV['CAFEFLOW_2FA_KEY'] ?? null);
+    $envKey = getenv('CAFEFLOW_2FA_KEY') ?: ($_ENV['CAFEFLOW_2FA_KEY'] ?? ($_SERVER['CAFEFLOW_2FA_KEY'] ?? null));
     if (!empty($envKey) && is_string($envKey)) {
         return hash('sha256', $envKey, true);
     }
@@ -131,9 +131,19 @@ function totp_get_master_key(): string
         }
     }
 
-    // Auto-generate a secure 32-byte key if no key is present
+    $isServerless = function_exists('is_serverless_runtime')
+        ? is_serverless_runtime()
+        : (getenv('VERCEL') !== false || getenv('VERCEL_ENV') !== false || strtolower((string) getenv('APP_ENV')) === 'production');
+
+    if ($isServerless || !is_writable(__DIR__)) {
+        throw new RuntimeException('CAFEFLOW_2FA_KEY environment variable must be configured in serverless or read-only deployments.');
+    }
+
+    // Auto-generate a secure 32-byte key if no key is present (local XAMPP dev only)
     $newKey = random_bytes(32);
-    @file_put_contents($keyFile, $newKey, LOCK_EX);
+    if (@file_put_contents($keyFile, $newKey, LOCK_EX) === false) {
+        throw new RuntimeException('Unable to write core/.2fa_key and CAFEFLOW_2FA_KEY is not set.');
+    }
     if (function_exists('chmod')) {
         @chmod($keyFile, 0600);
     }

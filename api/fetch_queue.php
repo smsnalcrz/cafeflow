@@ -14,12 +14,14 @@ release_session_lock();
 require_method('GET');
 $pdo = db();
 
+$tsCol = db_qi($pdo, 'timestamp');
+$ageExpr = db_diff_seconds_expr($pdo, $tsCol, db_now_expr($pdo));
 $orders = $pdo->query(
     "SELECT transaction_id, total_amount, payment_method,
-            TIMESTAMPDIFF(SECOND, `timestamp`, NOW()) AS age_sec
+            {$ageExpr} AS age_sec
        FROM transactions
       WHERE status = 'Pending'
-      ORDER BY `timestamp` ASC, transaction_id ASC"
+      ORDER BY {$tsCol} ASC, transaction_id ASC"
 )->fetchAll();
 
 $itemsByOrder = [];

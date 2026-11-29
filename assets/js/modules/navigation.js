@@ -170,13 +170,26 @@ window.CafeFlow = window.CafeFlow || {};
             return;
           }
 
-          // Dismiss topmost visible modal sheet first before switching views
+          // Dismiss topmost overlay (receipt modal, size popover, or modal sheets) before switching views
+          const receiptModal = $('#receiptModal');
+          if (receiptModal && !receiptModal.hidden) {
+            $('#closeReceiptBtn')?.click();
+            return;
+          }
+          const sizePopover = $('#sizePopover');
+          if (sizePopover && !sizePopover.hidden) {
+            sizePopover.hidden = true;
+            const sizeBackdrop = $('#sizeBackdrop');
+            if (sizeBackdrop) sizeBackdrop.hidden = true;
+            return;
+          }
+
           const openSheets = Array.from(document.querySelectorAll('.sheet, .modal-sheet')).filter(s => {
             return !s.hidden && s.style.display !== 'none' && window.getComputedStyle(s).display !== 'none';
           });
           if (openSheets.length > 0) {
             const topSheet = openSheets[openSheets.length - 1];
-            const closeBtn = topSheet.querySelector('.btn-close-sheet, #accountSheetCloseIcon, #resetPassCloseIcon, #reset2faCloseIcon, #confirmDialogCloseBtn, #sheetCancel, #productSheetCancel, #accountSheetCancel, #resetPassCancel, #cancelCashPayBtn, #cancelGcashBtn, #dismissCancelOrderBtn, #cancelManualWasteBtn, .btn.ghost');
+            const closeBtn = topSheet.querySelector('.btn-close-sheet, #accountSheetCloseIcon, #resetPassCloseIcon, #reset2faCloseIcon, #confirmDialogCloseBtn, #sheetCancel, #productSheetCancel, #accountSheetCancel, #resetPassCancel, #cancelPayBtn, #cancelGcashBtn, #dismissCancelOrderBtn, #manualWasteCancelBtn, .btn.ghost');
             if (closeBtn && typeof closeBtn.click === 'function') {
               closeBtn.click();
             } else {

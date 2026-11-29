@@ -403,8 +403,8 @@ window.CafeFlow = window.CafeFlow || {};
         <span class="size-cup size-cup--${cupClass}">
           ${cupSvg}
         </span>
-        <span class="size-label">${s.label}</span>
-        <span class="size-oz">${s.oz} oz</span>
+        <span class="size-label">${escapeHtml(s.label)}</span>
+        <span class="size-oz">${escapeHtml(s.oz)} oz</span>
         <span class="size-price-tag ${isOut ? 'is-out' : ''}">${isOut ? 'Out of stock' : money(s.price)}</span>
       `;
 

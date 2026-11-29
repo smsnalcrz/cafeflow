@@ -1992,9 +1992,12 @@ window.CafeFlow = window.CafeFlow || {};
           summaryBadge.textContent = 'Showing Latest ' + txCount + ' Transactions (' + currentYearVal + ')';
         }
 
+        var monthLastDay = filter.month
+          ? `${filter.month}-${pad2(new Date(Number(filter.month.slice(0, 4)), Number(filter.month.slice(5, 7)), 0).getDate())}`
+          : `${currentYearVal}-12-31`;
         renderTransactionRecords(txContainer, txData, {
           start_date: filter.date || (filter.month ? filter.month + '-01' : currentYearVal + '-01-01'),
-          end_date: filter.date || (filter.month ? filter.month + '-31' : currentYearVal + '-12-31')
+          end_date: filter.date || monthLastDay
         });
       } catch (err) {
         txContainer.innerHTML = '<div style="padding: 20px; color: var(--rose); text-align: center;">Could not load transaction records.</div>';
@@ -2271,13 +2274,7 @@ window.CafeFlow = window.CafeFlow || {};
 
     $('#reportStatusPeriod').textContent = r.label;
 
-    // Route to Dedicated Manager Annual View for full-year scope
-    if (r.range === 'year' && currentUser && currentUser.role === 'manager') {
-      renderYearlyAnalyticsView(body, r);
-      return;
-    }
-
-    // Destroy any previous report charts to free canvas contexts
+    // Destroy any previous report charts before branching into yearly or regular views
     _reportLineChart     = destroyChart(_reportLineChart);
     _reportBarChart      = destroyChart(_reportBarChart);
     _reportDonutChart    = destroyChart(_reportDonutChart);
@@ -2288,6 +2285,12 @@ window.CafeFlow = window.CafeFlow || {};
     _reportYearBarChart  = destroyChart(_reportYearBarChart);
     _reportYearLineChart = destroyChart(_reportYearLineChart);
     _reportWasteTrendChart = destroyChart(_reportWasteTrendChart);
+
+    // Route to Dedicated Manager Annual View for full-year scope
+    if (r.range === 'year' && currentUser && currentUser.role === 'manager') {
+      renderYearlyAnalyticsView(body, r);
+      return;
+    }
 
     // Sync Year Picker dropdown options if available
     const yrPicker = $('#reportYearPicker');
@@ -3277,8 +3280,11 @@ window.CafeFlow = window.CafeFlow || {};
           const prev = addMonths(today.getFullYear(), today.getMonth(), -1);
           selectedMonth = `${prev.year}-${pad2(prev.month + 1)}`;
         }
-        calYear = parseIsoDate(selectedDate || selected7DayStart || today).getFullYear();
-        calMonth = parseIsoDate(selectedDate || selected7DayStart || today).getMonth();
+        const syncRef = act === 'thisMonth' || act === 'lastMonth'
+          ? parseIsoDate(selectedMonth + '-01')
+          : parseIsoDate(selectedDate || selected7DayStart || today);
+        calYear = syncRef.getFullYear();
+        calMonth = syncRef.getMonth();
         loadReport();
       });
     });

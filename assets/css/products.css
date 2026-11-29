@@ -39,7 +39,7 @@
 /* Flexible Cup Size Options Builder */
 .size-builder-box {
   margin-top: 12px;
-  background: #ffffff;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   padding: 12px;
@@ -109,14 +109,14 @@
   gap: 8px;
   align-items: center;
   padding: 6px 8px;
-  background: #fbfbf9;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   transition: border-color var(--dur-fast), background var(--dur-fast);
 }
 .size-option-row:hover {
-  border-color: #cbd5e1;
-  background: #ffffff;
+  border-color: var(--caramel);
+  background: var(--surface-raised);
 }
 .size-option-row select,
 .size-option-row input[type="text"],
@@ -127,7 +127,7 @@
   font-size: 13px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--surface-raised);
   color: var(--ink);
   box-sizing: border-box;
   font-family: inherit;

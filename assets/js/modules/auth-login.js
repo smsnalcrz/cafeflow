@@ -99,7 +99,8 @@
   function showAlert(msg, type = 'error') {
     if (!authAlert) return;
     authAlert.className = 'auth-alert ' + type;
-    authAlert.innerHTML = (type === 'error' ? '✕ ' : type === 'success' ? '✓ ' : 'ℹ️ ') + msg;
+    const prefix = type === 'error' ? '✕ ' : type === 'success' ? '✓ ' : 'ℹ️ ';
+    authAlert.textContent = prefix + String(msg || '');
     authAlert.hidden = false;
     authAlert.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
