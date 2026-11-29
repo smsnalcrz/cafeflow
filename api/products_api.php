@@ -187,12 +187,28 @@ $action = $data['action'] ?? '';
 function supabase_storage_config(): ?array
 {
     $url = rtrim((string) env_value('SUPABASE_URL', ''), '/');
-    $key = (string) env_value('SUPABASE_SERVICE_ROLE_KEY', '');
+    $key = trim((string) env_value('SUPABASE_SERVICE_ROLE_KEY', ''));
     $bucket = trim((string) env_value('SUPABASE_STORAGE_BUCKET', 'product-images'), '/');
     if ($url === '' || $key === '' || $bucket === '') {
         return null;
     }
     return ['url' => $url, 'key' => $key, 'bucket' => $bucket];
+}
+
+function supabase_storage_headers(string $apiKey, array $extra = []): array
+{
+    $headers = [
+        'apikey: ' . $apiKey,
+        'User-Agent: CafeFlow-Server/1.0',
+    ];
+    // Supabase opaque sb_secret_/sb_publishable_ keys must NOT be passed as Bearer JWTs
+    if (!str_starts_with($apiKey, 'sb_secret_') && !str_starts_with($apiKey, 'sb_publishable_')) {
+        $headers[] = 'Authorization: Bearer ' . $apiKey;
+    }
+    foreach ($extra as $h) {
+        $headers[] = $h;
+    }
+    return $headers;
 }
 
 function handle_image_upload(?array $file): ?string
@@ -247,12 +263,10 @@ function handle_image_upload(?array $file): ?string
             CURLOPT_POSTFIELDS     => $bytes,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 20,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $sb['key'],
-                'apikey: ' . $sb['key'],
+            CURLOPT_HTTPHEADER     => supabase_storage_headers($sb['key'], [
                 'Content-Type: ' . $mime,
                 'x-upsert: true',
-            ],
+            ]),
         ]);
         $resp = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -343,10 +357,7 @@ function safe_delete_image(?string $url): void
                     CURLOPT_CUSTOMREQUEST  => 'DELETE',
                     CURLOPT_RETURNTRANSFER => true,
                     CURLOPT_TIMEOUT        => 10,
-                    CURLOPT_HTTPHEADER     => [
-                        'Authorization: Bearer ' . $sb['key'],
-                        'apikey: ' . $sb['key'],
-                    ],
+                    CURLOPT_HTTPHEADER     => supabase_storage_headers($sb['key']),
                 ]);
                 @curl_exec($ch);
                 curl_close($ch);
