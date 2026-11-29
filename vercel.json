@@ -1,28 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "index.php": {
-      "runtime": "vercel-php@0.7.3",
-      "maxDuration": 30,
-      "memory": 512,
-      "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**}"
-    },
-    "login.php": {
-      "runtime": "vercel-php@0.7.3",
-      "maxDuration": 15,
-      "memory": 256,
-      "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**}"
-    },
-    "logout.php": {
-      "runtime": "vercel-php@0.7.3",
-      "maxDuration": 15,
-      "memory": 256,
-      "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**}"
-    },
     "api/*.php": {
       "runtime": "vercel-php@0.7.3",
       "maxDuration": 30,
       "memory": 512,
+      "includeFiles": "{index.php,login.php,logout.php,core/**,views/**}",
       "excludeFiles": "{cloudflare_deploy/**,ref_materials/**,docs/**,tools/**,database/*.sql,To Do/**,core/excel_generator.py}"
     }
   },
@@ -57,15 +40,15 @@
     },
     {
       "src": "^/login\\.php$",
-      "dest": "/login.php"
+      "dest": "/api/_page_login.php"
     },
     {
       "src": "^/logout\\.php$",
-      "dest": "/logout.php"
+      "dest": "/api/_page_logout.php"
     },
     {
       "src": "^/(index\\.php)?$",
-      "dest": "/index.php"
+      "dest": "/api/_page_index.php"
     }
   ]
 }
