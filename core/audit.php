@@ -72,13 +72,14 @@ if (!function_exists('audit_log')) {
             $sessionId = $_SESSION['audit_tracking_id'] ?? null;
             $ip = function_exists('get_client_ip') ? get_client_ip() : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
 
-            $stmt = $pdo->prepare('
+            $nowMsExpr = db_now_expr($pdo, true);
+            $stmt = $pdo->prepare("
                 INSERT INTO audit_logs (
                     session_id, user_id, username_snapshot, user_role_snapshot,
                     category, action, description, target_type, target_id,
                     metadata_json, ip_address, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))
-            ');
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {$nowMsExpr})
+            ");
             $stmt->execute([
                 $sessionId,
                 $userId,
@@ -111,12 +112,14 @@ if (!function_exists('audit_log')) {
                 'created_at'         => date('Y-m-d H:i:s'),
                 'failure_error'      => substr($e->getMessage(), 0, 255)
             ];
-            @file_put_contents(
-                $fallbackFile,
-                json_encode($fallbackPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n",
-                FILE_APPEND | LOCK_EX
-            );
-            error_log('[CafeFlow Audit Log Fallback] Preserved audit record in fallback outbox: action=' . $action . ' error=' . $e->getMessage());
+            $encodedFallback = json_encode($fallbackPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if (!is_serverless_runtime() && is_writable(dirname($fallbackFile))) {
+                @file_put_contents($fallbackFile, $encodedFallback . "\n", FILE_APPEND | LOCK_EX);
+                error_log('[CafeFlow Audit Log Fallback] Preserved audit record in fallback outbox: action=' . $action . ' error=' . $e->getMessage());
+            } else {
+                // On read-only serverless environments (Vercel), stream structured fallback directly to stderr logs
+                error_log('[CafeFlow Audit Log Fallback JSON] ' . $encodedFallback);
+            }
         }
     }
 }

@@ -53,16 +53,32 @@ try {
     $ua = substr($_SERVER['HTTP_USER_AGENT'] ?? 'CLI/Unknown', 0, 255);
 
     // Recover a missing tracking row, and leave closed sessions untouched.
-    $stmt = $pdo->prepare('
-        INSERT INTO user_sessions (
-            session_id, user_id, ip_address, user_agent, auth_method, login_at, last_heartbeat_at, duration_seconds
-        ) VALUES (?, ?, ?, ?, "password", NOW(3), NOW(3), 0)
-        ON DUPLICATE KEY UPDATE
-            last_heartbeat_at = IF(logout_at IS NULL, NOW(3), last_heartbeat_at),
-            duration_seconds = IF(logout_at IS NULL, GREATEST(0, TIMESTAMPDIFF(SECOND, login_at, NOW(3))), duration_seconds),
-            ip_address = IF(logout_at IS NULL, VALUES(ip_address), ip_address),
-            user_agent = IF(logout_at IS NULL, VALUES(user_agent), user_agent)
-    ');
+    $nowMsExpr = db_now_expr($pdo, true);
+    $durExpr = db_diff_seconds_expr($pdo, 'login_at', $nowMsExpr);
+    if (db_is_pgsql($pdo)) {
+        $sql = "
+            INSERT INTO user_sessions (
+                session_id, user_id, ip_address, user_agent, auth_method, login_at, last_heartbeat_at, duration_seconds
+            ) VALUES (?, ?, ?, ?, 'password', {$nowMsExpr}, {$nowMsExpr}, 0)
+            ON CONFLICT (session_id) DO UPDATE SET
+                last_heartbeat_at = CASE WHEN user_sessions.logout_at IS NULL THEN {$nowMsExpr} ELSE user_sessions.last_heartbeat_at END,
+                duration_seconds  = CASE WHEN user_sessions.logout_at IS NULL THEN GREATEST(0, CAST(EXTRACT(EPOCH FROM ({$nowMsExpr} - user_sessions.login_at)) AS BIGINT)) ELSE user_sessions.duration_seconds END,
+                ip_address        = CASE WHEN user_sessions.logout_at IS NULL THEN EXCLUDED.ip_address ELSE user_sessions.ip_address END,
+                user_agent        = CASE WHEN user_sessions.logout_at IS NULL THEN EXCLUDED.user_agent ELSE user_sessions.user_agent END
+        ";
+    } else {
+        $sql = "
+            INSERT INTO user_sessions (
+                session_id, user_id, ip_address, user_agent, auth_method, login_at, last_heartbeat_at, duration_seconds
+            ) VALUES (?, ?, ?, ?, 'password', {$nowMsExpr}, {$nowMsExpr}, 0)
+            ON DUPLICATE KEY UPDATE
+                last_heartbeat_at = CASE WHEN logout_at IS NULL THEN {$nowMsExpr} ELSE last_heartbeat_at END,
+                duration_seconds  = CASE WHEN logout_at IS NULL THEN GREATEST(0, {$durExpr}) ELSE duration_seconds END,
+                ip_address        = CASE WHEN logout_at IS NULL THEN VALUES(ip_address) ELSE ip_address END,
+                user_agent        = CASE WHEN logout_at IS NULL THEN VALUES(user_agent) ELSE user_agent END
+        ";
+    }
+    $stmt = $pdo->prepare($sql);
     $stmt->execute([$sessId, (int)$user['user_id'], $ip, $ua]);
 
     // Retrieve active duration

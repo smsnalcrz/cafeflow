@@ -166,7 +166,7 @@ if ($action === 'create') {
         VALUES (?, ?, ?, ?, ?, ?)
     ');
     $stmt->execute([$fullName, $username, $email ?: null, $passHash, $role, $status]);
-    $newUserId = (int) $pdo->lastInsertId();
+    $newUserId = db_last_insert_id($pdo, 'users', 'user_id');
 
     audit_log(
         'account',

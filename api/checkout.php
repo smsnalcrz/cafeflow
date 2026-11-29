@@ -67,12 +67,13 @@ if (!in_array($method, ['Cash', 'GCash'], true)) {
 
 $pdo = db();
 
+$tsCol = db_qi($pdo, 'timestamp');
 $idempotencyKey = isset($body['idempotency_key']) && is_string($body['idempotency_key']) ? trim($body['idempotency_key']) : null;
 if ($idempotencyKey !== null && $idempotencyKey !== '') {
     if (strlen($idempotencyKey) > 64 || !preg_match('/^[A-Za-z0-9_\-]+$/', $idempotencyKey)) {
         fail(422, 'Invalid idempotency key format.');
     }
-    $existingStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, `timestamp` FROM transactions WHERE idempotency_key = ? LIMIT 1");
+    $existingStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, {$tsCol} FROM transactions WHERE idempotency_key = ? LIMIT 1");
     $existingStmt->execute([$idempotencyKey]);
     $existingTx = $existingStmt->fetch(PDO::FETCH_ASSOC);
     if ($existingTx) {
@@ -621,7 +622,7 @@ try {
         $referenceNumber,
         $idempotencyKey
     ]);
-    $transactionId = (int) $pdo->lastInsertId();
+    $transactionId = db_last_insert_id($pdo, 'transactions', 'transaction_id');
 
     $insert = $pdo->prepare(
         'INSERT INTO transaction_items (transaction_id, product_id, product_name, quantity, unit_price, size_code, size_label, size_oz)
@@ -678,8 +679,8 @@ try {
     }
 
     // Handle concurrent duplicate idempotency key gracefully instead of returning HTTP 500
-    if ($e instanceof PDOException && (int) ($e->errorInfo[1] ?? 0) === 1062 && $idempotencyKey !== null && $idempotencyKey !== '') {
-        $replayStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, `timestamp` FROM transactions WHERE idempotency_key = ? LIMIT 1");
+    if ($e instanceof PDOException && db_is_unique_violation($e) && $idempotencyKey !== null && $idempotencyKey !== '') {
+        $replayStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, {$tsCol} FROM transactions WHERE idempotency_key = ? LIMIT 1");
         $replayStmt->execute([$idempotencyKey]);
         $replayTx = $replayStmt->fetch(PDO::FETCH_ASSOC);
         if ($replayTx) {

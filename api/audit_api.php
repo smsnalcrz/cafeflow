@@ -133,13 +133,14 @@ if ($dateTo) {
 }
 
 if ($search !== '') {
-    $where[] = '(
-        l.description LIKE :kw1 
-        OR l.username_snapshot LIKE :kw2 
-        OR l.action LIKE :kw3 
-        OR l.target_id LIKE :kw4 
-        OR l.ip_address LIKE :kw5
-    )';
+    $ilike = db_ilike($pdo);
+    $where[] = "(
+        l.description {$ilike} :kw1
+        OR l.username_snapshot {$ilike} :kw2
+        OR l.action {$ilike} :kw3
+        OR l.target_id {$ilike} :kw4
+        OR l.ip_address {$ilike} :kw5
+    )";
     $kw = '%' . $search . '%';
     $params[':kw1'] = $kw;
     $params[':kw2'] = $kw;
@@ -312,19 +313,23 @@ foreach ($rawLogs as $r) {
 // -----------------------------------------------------------------------------
 // Online users: active heartbeat within last 120 seconds and no logout
 // Task 13: Group by distinct user to prevent multi-tab/device staff count inflation
-$onlineStmt = $pdo->query("
+$nowMsExpr = db_now_expr($pdo, true);
+$onlineDurExpr = db_diff_seconds_expr($pdo, 'MIN(s.login_at)', $nowMsExpr);
+$onlineCutoffExpr = db_ago_expr($pdo, $nowMsExpr, 120, 'SECOND');
+$onlineSql = "
     SELECT s.user_id, u.username, u.full_name, u.role, 
            MAX(s.ip_address) AS ip_address, 
            MIN(s.login_at) AS login_at, 
            MAX(s.last_heartbeat_at) AS last_heartbeat_at,
-           TIMESTAMPDIFF(SECOND, MIN(s.login_at), NOW(3)) AS current_duration_seconds
+           {$onlineDurExpr} AS current_duration_seconds
       FROM user_sessions s
       LEFT JOIN users u ON s.user_id = u.user_id
      WHERE s.logout_at IS NULL
-       AND s.last_heartbeat_at >= DATE_SUB(NOW(3), INTERVAL 120 SECOND)
+       AND s.last_heartbeat_at >= {$onlineCutoffExpr}
      GROUP BY s.user_id, u.username, u.full_name, u.role
      ORDER BY last_heartbeat_at DESC
-");
+";
+$onlineStmt = $pdo->query($onlineSql);
 $onlineUsersRaw = $onlineStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $onlineUsers = [];
@@ -345,32 +350,38 @@ foreach ($onlineUsersRaw as $ou) {
 }
 
 // Sessions today
-$todaySessionsStmt = $pdo->query("SELECT COUNT(*) FROM user_sessions WHERE DATE(login_at) = CURDATE()");
+$loginDateExpr = db_date_expr($pdo, 'login_at');
+$auditDateExpr = db_date_expr($pdo, 'created_at');
+$todaySessionsSql = "SELECT COUNT(*) FROM user_sessions WHERE {$loginDateExpr} = CURRENT_DATE";
+$todaySessionsStmt = $pdo->query($todaySessionsSql);
 $totalSessionsToday = (int) $todaySessionsStmt->fetchColumn();
 
 // Actions today
-$todayActionsStmt = $pdo->query("SELECT COUNT(*) FROM audit_logs WHERE DATE(created_at) = CURDATE()");
+$todayActionsSql = "SELECT COUNT(*) FROM audit_logs WHERE {$auditDateExpr} = CURRENT_DATE";
+$todayActionsStmt = $pdo->query($todayActionsSql);
 $totalActionsToday = (int) $todayActionsStmt->fetchColumn();
 
 // Average session duration today (seconds)
-$avgDurStmt = $pdo->query("
-    SELECT AVG(duration_seconds) 
-      FROM user_sessions 
-     WHERE DATE(login_at) = CURDATE() 
+$avgDurSql = "
+    SELECT AVG(duration_seconds)
+      FROM user_sessions
+     WHERE {$loginDateExpr} = CURRENT_DATE
        AND duration_seconds > 0
-");
+";
+$avgDurStmt = $pdo->query($avgDurSql);
 $avgDurationSec = (int) ($avgDurStmt->fetchColumn() ?: 0);
 $avgHours = (int)($avgDurationSec / 3600);
 $avgMins = (int)(($avgDurationSec % 3600) / 60);
 $avgDurationFormatted = $avgHours > 0 ? "{$avgHours}h {$avgMins}m" : "{$avgMins}m";
 
 // Category Breakdown today
-$catStmt = $pdo->query("
+$catSql = "
     SELECT category, COUNT(*) as cnt
       FROM audit_logs
-     WHERE DATE(created_at) = CURDATE()
+     WHERE {$auditDateExpr} = CURRENT_DATE
      GROUP BY category
-");
+";
+$catStmt = $pdo->query($catSql);
 $catBreakdown = [];
 while ($cr = $catStmt->fetch(PDO::FETCH_ASSOC)) {
     $catBreakdown[$cr['category']] = (int) $cr['cnt'];

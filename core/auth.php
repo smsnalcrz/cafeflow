@@ -24,15 +24,134 @@ if (!defined('REMEMBER_ME_DURATION')) {
     define('REMEMBER_ME_DURATION', 86400); // 24 hours (1 day) expiration for maximum POS device security
 }
 
+if (!class_exists('CafeFlowDbSessionHandler')) {
+    /**
+     * Stateless-safe PHP session handler backed by `php_sessions` (PostgreSQL / MySQL).
+     * Enabled automatically on Vercel serverless or PostgreSQL deployments, or via SESSION_DRIVER=db.
+     */
+    class CafeFlowDbSessionHandler implements SessionHandlerInterface
+    {
+        private PDO $pdo;
+        private int $ttl;
+
+        public function __construct(PDO $pdo, int $ttl = 86400)
+        {
+            $this->pdo = $pdo;
+            $this->ttl = $ttl;
+        }
+
+        public function open(string $path, string $name): bool
+        {
+            return true;
+        }
+
+        public function close(): bool
+        {
+            return true;
+        }
+
+        public function read(string $id): string|false
+        {
+            try {
+                $stmt = $this->pdo->prepare('SELECT payload FROM php_sessions WHERE session_id = ? AND expires_at >= ? LIMIT 1');
+                $stmt->execute([$id, time()]);
+                $data = $stmt->fetchColumn();
+                return is_string($data) ? $data : '';
+            } catch (Throwable $e) {
+                error_log('[CafeFlow DbSession read] ' . $e->getMessage());
+                return '';
+            }
+        }
+
+        public function write(string $id, string $data): bool
+        {
+            try {
+                $expiresAt = time() + $this->ttl;
+                if (db_is_pgsql($this->pdo)) {
+                    $stmt = $this->pdo->prepare('
+                        INSERT INTO php_sessions (session_id, payload, expires_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT (session_id) DO UPDATE SET
+                            payload = EXCLUDED.payload,
+                            expires_at = EXCLUDED.expires_at
+                    ');
+                } else {
+                    $stmt = $this->pdo->prepare('
+                        INSERT INTO php_sessions (session_id, payload, expires_at)
+                        VALUES (?, ?, ?)
+                        ON DUPLICATE KEY UPDATE
+                            payload = VALUES(payload),
+                            expires_at = VALUES(expires_at)
+                    ');
+                }
+                return $stmt->execute([$id, $data, $expiresAt]);
+            } catch (Throwable $e) {
+                error_log('[CafeFlow DbSession write] ' . $e->getMessage());
+                return false;
+            }
+        }
+
+        public function destroy(string $id): bool
+        {
+            try {
+                $stmt = $this->pdo->prepare('DELETE FROM php_sessions WHERE session_id = ?');
+                return $stmt->execute([$id]);
+            } catch (Throwable $e) {
+                error_log('[CafeFlow DbSession destroy] ' . $e->getMessage());
+                return false;
+            }
+        }
+
+        public function gc(int $max_lifetime): int|false
+        {
+            try {
+                $stmt = $this->pdo->prepare('DELETE FROM php_sessions WHERE expires_at < ?');
+                $stmt->execute([time()]);
+                return $stmt->rowCount();
+            } catch (Throwable $e) {
+                error_log('[CafeFlow DbSession gc] ' . $e->getMessage());
+                return false;
+            }
+        }
+    }
+}
+
+/**
+ * Registers database-backed PHP sessions when running on Vercel serverless or PostgreSQL.
+ */
+function configure_session_handler(): void
+{
+    static $configured = false;
+    if ($configured || session_status() !== PHP_SESSION_NONE) {
+        return;
+    }
+    $configured = true;
+
+    $sessionDriver = strtolower(trim((string) env_value('SESSION_DRIVER', '')));
+    $useDb = ($sessionDriver === 'db')
+        || ($sessionDriver !== 'files' && (db_configured_driver() === 'pgsql' || is_serverless_runtime()));
+
+    if (!$useDb) {
+        return;
+    }
+
+    try {
+        $pdo = db();
+        session_set_save_handler(new CafeFlowDbSessionHandler($pdo, REMEMBER_ME_DURATION), true);
+    } catch (Throwable $e) {
+        error_log('[CafeFlow SessionHandler fallback] ' . $e->getMessage());
+    }
+}
+
 /**
  * Initializes secure PHP session with hardened cookie settings.
  */
 function init_session(): void
 {
     if (session_status() === PHP_SESSION_NONE) {
+        configure_session_handler();
         if (!headers_sent()) {
-            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
-                       (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443);
+            $isHttps = is_https_request();
 
             session_name(AUTH_SESSION_NAME);
             session_set_cookie_params([
@@ -270,20 +389,35 @@ function login_user(array $user, string $authMethod = 'password'): void
 
     try {
         $pdo = db();
-        $stmt = $pdo->prepare('UPDATE users SET last_login = NOW() WHERE user_id = ?');
+        $nowExpr = db_now_expr($pdo);
+        $nowMsExpr = db_now_expr($pdo, true);
+
+        $stmt = $pdo->prepare("UPDATE users SET last_login = {$nowExpr} WHERE user_id = ?");
         $stmt->execute([(int) $user['user_id']]);
 
         // Record active session in user_sessions
         $ip = get_client_ip();
         $ua = substr($_SERVER['HTTP_USER_AGENT'] ?? 'CLI/Unknown', 0, 255);
-        $sessStmt = $pdo->prepare('
-            INSERT INTO user_sessions (
-                session_id, user_id, ip_address, user_agent, auth_method, login_at, last_heartbeat_at, duration_seconds
-            ) VALUES (?, ?, ?, ?, ?, NOW(3), NOW(3), 0)
-            ON DUPLICATE KEY UPDATE 
-                user_id = VALUES(user_id),
-                last_heartbeat_at = NOW(3)
-        ');
+        if (db_is_pgsql($pdo)) {
+            $sessSql = "
+                INSERT INTO user_sessions (
+                    session_id, user_id, ip_address, user_agent, auth_method, login_at, last_heartbeat_at, duration_seconds
+                ) VALUES (?, ?, ?, ?, ?, {$nowMsExpr}, {$nowMsExpr}, 0)
+                ON CONFLICT (session_id) DO UPDATE SET
+                    user_id = EXCLUDED.user_id,
+                    last_heartbeat_at = {$nowMsExpr}
+            ";
+        } else {
+            $sessSql = "
+                INSERT INTO user_sessions (
+                    session_id, user_id, ip_address, user_agent, auth_method, login_at, last_heartbeat_at, duration_seconds
+                ) VALUES (?, ?, ?, ?, ?, {$nowMsExpr}, {$nowMsExpr}, 0)
+                ON DUPLICATE KEY UPDATE
+                    user_id = VALUES(user_id),
+                    last_heartbeat_at = {$nowMsExpr}
+            ";
+        }
+        $sessStmt = $pdo->prepare($sessSql);
         $sessStmt->execute([$sessId, (int) $user['user_id'], $ip, $ua, $authMethod]);
 
         audit_log(
@@ -322,13 +456,15 @@ function logout_user(string $reason = 'user_logout'): void
         if ($sessId) {
             try {
                 $pdo = db();
-                $stmt = $pdo->prepare('
+                $nowMsExpr = db_now_expr($pdo, true);
+                $durExpr = db_diff_seconds_expr($pdo, 'login_at', $nowMsExpr);
+                $stmt = $pdo->prepare("
                     UPDATE user_sessions
-                       SET logout_at = NOW(3),
-                           duration_seconds = TIMESTAMPDIFF(SECOND, login_at, NOW(3)),
+                       SET logout_at = {$nowMsExpr},
+                           duration_seconds = GREATEST(0, {$durExpr}),
                            logout_reason = ?
                      WHERE session_id = ? AND logout_at IS NULL
-                ');
+                ");
                 $stmt->execute([$reason, $sessId]);
 
                 if ($stmt->rowCount() === 1) {
@@ -403,13 +539,15 @@ function validate_csrf_token(mixed $token = null): bool
  */
 function revoke_user_sessions_and_tokens(PDO $pdo, int $userId, string $reason = 'revoked'): void
 {
-    $stmtSess = $pdo->prepare('
+    $nowMsExpr = db_now_expr($pdo, true);
+    $durExpr = db_diff_seconds_expr($pdo, 'login_at', $nowMsExpr);
+    $stmtSess = $pdo->prepare("
         UPDATE user_sessions
-           SET logout_at = NOW(3),
-               duration_seconds = GREATEST(0, TIMESTAMPDIFF(SECOND, login_at, NOW(3))),
+           SET logout_at = {$nowMsExpr},
+               duration_seconds = GREATEST(0, {$durExpr}),
                logout_reason = ?
          WHERE user_id = ? AND logout_at IS NULL
-    ');
+    ");
     $stmtSess->execute([$reason, $userId]);
 
     $stmtTok = $pdo->prepare('DELETE FROM user_remember_tokens WHERE user_id = ?');
@@ -422,12 +560,13 @@ function revoke_user_sessions_and_tokens(PDO $pdo, int $userId, string $reason =
 function is_login_rate_limited(string $ip, string $username, PDO $pdo): bool
 {
     try {
+        $cutoffExpr = db_ago_expr($pdo, db_now_expr($pdo), 15, 'MINUTE');
         $stmt = $pdo->prepare("
             SELECT COUNT(*) 
               FROM login_attempts 
              WHERE (ip_address = ? OR username = ?)
                AND success = 0 
-               AND attempt_time > DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+               AND attempt_time > {$cutoffExpr}
         ");
         $stmt->execute([$ip, $username]);
         $fails = (int) $stmt->fetchColumn();
@@ -469,10 +608,26 @@ function record_login_attempt(string $ip, string $username, bool $success, PDO $
 }
 
 /**
- * Helper to obtain client IP safely.
+ * Helper to obtain client IP safely (honors proxy headers behind Vercel Edge).
  */
 function get_client_ip(): string
 {
+    if (is_serverless_runtime()) {
+        $candidates = [];
+        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
+            $candidates[] = trim((string) $_SERVER['HTTP_X_REAL_IP']);
+        }
+        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            foreach (explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
+                $candidates[] = trim($part);
+            }
+        }
+        foreach ($candidates as $cand) {
+            if ($cand !== '' && filter_var($cand, FILTER_VALIDATE_IP) !== false) {
+                return substr($cand, 0, 45);
+            }
+        }
+    }
     $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
     return substr($ip, 0, 45);
 }
@@ -483,6 +638,7 @@ function get_client_ip(): string
 function is_2fa_rate_limited(int $userId, string $ip, PDO $pdo): bool
 {
     try {
+        $cutoffExpr = db_ago_expr($pdo, db_now_expr($pdo), 15, 'MINUTE');
         $stmt = $pdo->prepare("
             SELECT
                 SUM(CASE WHEN ip_address = ? THEN 1 ELSE 0 END) AS ip_fails,
@@ -490,7 +646,7 @@ function is_2fa_rate_limited(int $userId, string $ip, PDO $pdo): bool
               FROM two_factor_attempts
              WHERE user_id = ?
                AND success = 0
-               AND attempt_time > DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+               AND attempt_time > {$cutoffExpr}
         ");
         $stmt->execute([$ip, $userId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -625,7 +781,8 @@ function set_remember_me_token(int $userId, ?PDO $pdo = null, int $durationSecon
             [$oldSelector] = explode(':', $oldCookie, 2);
             $db->prepare('DELETE FROM user_remember_tokens WHERE selector = ?')->execute([$oldSelector]);
         }
-        $db->prepare('DELETE FROM user_remember_tokens WHERE user_id = ? AND expires_at <= NOW()')->execute([$userId]);
+        $nowExpr = db_now_expr($db);
+        $db->prepare("DELETE FROM user_remember_tokens WHERE user_id = ? AND expires_at <= {$nowExpr}")->execute([$userId]);
 
         $selector = bin2hex(random_bytes(8)); // 16 chars
         $validator = bin2hex(random_bytes(32)); // 64 chars
@@ -638,8 +795,7 @@ function set_remember_me_token(int $userId, ?PDO $pdo = null, int $durationSecon
         ');
         $stmt->execute([$userId, $selector, $hashedValidator, $expiresAt]);
 
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
-                   (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+        $isHttps = is_https_request();
 
         if (!headers_sent()) {
             setcookie(
@@ -681,12 +837,13 @@ function is_device_remembered(int $userId, ?PDO $pdo = null): bool
 
     try {
         $db = $pdo ?: db();
-        $stmt = $db->prepare('
+        $nowExpr = db_now_expr($db);
+        $stmt = $db->prepare("
             SELECT token_id, user_id, hashed_validator, expires_at
               FROM user_remember_tokens
-             WHERE selector = ? AND user_id = ? AND expires_at > NOW()
+             WHERE selector = ? AND user_id = ? AND expires_at > {$nowExpr}
              LIMIT 1
-        ');
+        ");
         $stmt->execute([$selector, $userId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -723,14 +880,15 @@ function check_remember_me_token(?PDO $pdo = null): ?array
 
     try {
         $db = $pdo ?: db();
-        $stmt = $db->prepare('
+        $nowExpr = db_now_expr($db);
+        $stmt = $db->prepare("
             SELECT t.token_id, t.user_id, t.hashed_validator, t.expires_at,
                    u.user_id, u.full_name, u.username, u.email, u.role, u.status
               FROM user_remember_tokens t
               JOIN users u ON u.user_id = t.user_id
-             WHERE t.selector = ? AND t.expires_at > NOW()
+             WHERE t.selector = ? AND t.expires_at > {$nowExpr}
              LIMIT 1
-        ');
+        ");
         $stmt->execute([$selector]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -755,8 +913,7 @@ function check_remember_me_token(?PDO $pdo = null): ?array
         $update = $db->prepare('UPDATE user_remember_tokens SET hashed_validator = ? WHERE token_id = ?');
         $update->execute([$newHashed, $row['token_id']]);
 
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
-                   (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+        $isHttps = is_https_request();
         $expireTime = strtotime($row['expires_at']);
         if (!headers_sent()) {
             setcookie(

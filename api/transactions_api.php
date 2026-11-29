@@ -37,6 +37,8 @@ $tz = new DateTimeZone('Asia/Manila');
 
 
 
+$tsCol = db_qi($pdo, 'timestamp');
+
 // 1. Single Transaction E-Receipt
 
 $txId = as_int($_GET['transaction_id'] ?? null, 1, 4294967295);
@@ -45,15 +47,15 @@ if ($txId !== null) {
 
     $st = $pdo->prepare(
 
-        'SELECT transaction_id, cashier_user_id, total_amount, amount_paid, change_due,
+        "SELECT transaction_id, cashier_user_id, total_amount, amount_paid, change_due,
 
                 subtotal, tax, discount, discount_type, discount_rate, discount_id_no, discount_reason,
 
-                status, payment_method, reference_number, cancelled_by_user_id, cancelled_at, cancellation_reason, `timestamp`
+                status, payment_method, reference_number, cancelled_by_user_id, cancelled_at, cancellation_reason, {$tsCol}
 
            FROM transactions
 
-          WHERE transaction_id = ?'
+          WHERE transaction_id = ?"
 
     );
 
@@ -260,7 +262,7 @@ if ($allParam) {
     $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-01-01', $rawYear), $tz);
     $dtEnd   = $dtStart->modify('+1 year');
     $lastDay = $dtEnd->modify('-1 day');
-    $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where   = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEnd->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
@@ -272,7 +274,7 @@ if ($allParam) {
     if (!$dtStart || !$dtEndIn || $dtStart > $dtEndIn) {
         fail(400, 'Invalid start/end date range.');
     }
-    $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEndIn->modify('+1 day')->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
@@ -283,7 +285,7 @@ if ($allParam) {
     if (!$dtSingle) {
         fail(400, 'Invalid date parameter. Use YYYY-MM-DD.');
     }
-    $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtSingle->format('Y-m-d 00:00:00');
     $params[':end']   = $dtSingle->modify('+1 day')->format('Y-m-d 00:00:00');
     $startDateStr = $dtSingle->format('Y-m-d');
@@ -296,7 +298,7 @@ if ($allParam) {
     $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-%02d-01', (int)$mm[1], (int)$mm[2]), $tz);
     $dtEnd   = $dtStart->modify('+1 month');
     $lastDay = $dtEnd->modify('-1 day');
-    $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where   = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEnd->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
@@ -309,7 +311,7 @@ if ($allParam) {
     }
     $dtEnd   = $dtStart->modify('+7 days');
     $lastDay = $dtStart->modify('+6 days');
-    $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where   = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
     $params[':end']   = $dtEnd->format('Y-m-d 00:00:00');
     $startDateStr = $dtStart->format('Y-m-d');
@@ -318,7 +320,7 @@ if ($allParam) {
 } else {
     // Default to today
     $today = (new DateTimeImmutable('today', $tz))->format('Y-m-d');
-    $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
+    $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $today . ' 00:00:00';
     $params[':end']   = (new DateTimeImmutable($today, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
     $startDateStr = $today;
@@ -331,20 +333,21 @@ $searchParam = trim($_GET['search'] ?? ($_GET['q'] ?? ''));
 if ($searchParam !== '') {
     $cleanId = ltrim($searchParam, '#');
     $like = '%' . $searchParam . '%';
+    $ilike = db_ilike($pdo);
     if (ctype_digit($cleanId)) {
-        $where .= ' AND (transaction_id = :s_id OR reference_number LIKE :s_ref)';
+        $where .= " AND (transaction_id = :s_id OR reference_number {$ilike} :s_ref)";
         $params[':s_id'] = (int) $cleanId;
         $params[':s_ref'] = $like;
     } else {
-        $where .= ' AND (payment_method LIKE :s_pay 
-                     OR status LIKE :s_stat 
-                     OR reference_number LIKE :s_ref 
-                     OR discount_type LIKE :s_disc
+        $where .= " AND (payment_method {$ilike} :s_pay
+                     OR status {$ilike} :s_stat
+                     OR reference_number {$ilike} :s_ref
+                     OR discount_type {$ilike} :s_disc
                      OR transaction_id IN (
                          SELECT ti_sub.transaction_id FROM transaction_items ti_sub 
                          LEFT JOIN menu_products mp_sub ON mp_sub.product_id = ti_sub.product_id 
-                         WHERE ti_sub.product_name LIKE :s_item1 OR mp_sub.name LIKE :s_item2
-                     ))';
+                         WHERE ti_sub.product_name {$ilike} :s_item1 OR mp_sub.name {$ilike} :s_item2
+                     ))";
         $params[':s_pay']   = $like;
         $params[':s_stat']  = $like;
         $params[':s_ref']   = $like;
@@ -360,13 +363,13 @@ $st = $pdo->prepare(
 
             subtotal, tax, discount, discount_type, discount_rate, discount_id_no,
 
-            status, payment_method, reference_number, cancelled_at, cancellation_reason, `timestamp`
+            status, payment_method, reference_number, cancelled_at, cancellation_reason, {$tsCol}
 
        FROM transactions
 
       $where
 
-      ORDER BY `timestamp` DESC, transaction_id DESC " . ($limitParam !== null ? "LIMIT " . (int)$limitParam : ($rangeParam === 'year' && empty($searchParam) ? "LIMIT 250" : ""))
+      ORDER BY {$tsCol} DESC, transaction_id DESC " . ($limitParam !== null ? "LIMIT " . (int)$limitParam : ($rangeParam === 'year' && empty($searchParam) ? "LIMIT 250" : ""))
 
 );
 

@@ -184,6 +184,17 @@ if (!validate_csrf_token($csrf)) {
 
 $action = $data['action'] ?? '';
 
+function supabase_storage_config(): ?array
+{
+    $url = rtrim((string) env_value('SUPABASE_URL', ''), '/');
+    $key = (string) env_value('SUPABASE_SERVICE_ROLE_KEY', '');
+    $bucket = trim((string) env_value('SUPABASE_STORAGE_BUCKET', 'product-images'), '/');
+    if ($url === '' || $key === '' || $bucket === '') {
+        return null;
+    }
+    return ['url' => $url, 'key' => $key, 'bucket' => $bucket];
+}
+
 function handle_image_upload(?array $file): ?string
 {
     if (!$file || !isset($file['error']) || is_array($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
@@ -218,11 +229,51 @@ function handle_image_upload(?array $file): ?string
         fail(400, 'Invalid image file extension. Allowed: .jpg, .png, .webp.');
     }
 
+    $safeName = 'prod_' . bin2hex(random_bytes(6)) . '_' . time() . '.' . $ext;
+
+    $sb = supabase_storage_config();
+    if ($sb !== null) {
+        if (!function_exists('curl_init')) {
+            fail(500, 'cURL extension is required for Supabase Storage uploads.');
+        }
+        $bytes = @file_get_contents($tmpPath);
+        if ($bytes === false) {
+            fail(500, 'Failed to read uploaded image.');
+        }
+        $endpoint = "{$sb['url']}/storage/v1/object/{$sb['bucket']}/{$safeName}";
+        $ch = curl_init($endpoint);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $bytes,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => [
+                'Authorization: Bearer ' . $sb['key'],
+                'apikey: ' . $sb['key'],
+                'Content-Type: ' . $mime,
+                'x-upsert: true',
+            ],
+        ]);
+        $resp = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($httpCode < 200 || $httpCode >= 300) {
+            error_log("[CafeFlow Supabase Storage Upload Error] HTTP {$httpCode} ({$curlErr}): " . (string) $resp);
+            fail(500, 'Failed to upload product image to cloud storage.');
+        }
+        return "{$sb['url']}/storage/v1/object/public/{$sb['bucket']}/{$safeName}";
+    }
+
+    if (is_serverless_runtime()) {
+        fail(500, 'Supabase Storage credentials (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) are not configured.');
+    }
+
     if (!is_dir(UPLOADS_DIR) && !mkdir(UPLOADS_DIR, 0755, true) && !is_dir(UPLOADS_DIR)) {
         fail(500, 'Cannot create upload directory.');
     }
 
-    $safeName = 'prod_' . bin2hex(random_bytes(6)) . '_' . time() . '.' . $ext;
     $targetPath = UPLOADS_DIR . $safeName;
 
     if (!move_uploaded_file($tmpPath, $targetPath)) {
@@ -279,6 +330,31 @@ function insert_product_sizes(PDO $pdo, int $productId, bool $isCoffee, array $i
 function safe_delete_image(?string $url): void
 {
     if (!$url) return;
+
+    $sb = supabase_storage_config();
+    if ($sb !== null && function_exists('curl_init')) {
+        $publicPrefix = "{$sb['url']}/storage/v1/object/public/{$sb['bucket']}/";
+        if (str_starts_with($url, $publicPrefix)) {
+            $objectName = ltrim(substr($url, strlen($publicPrefix)), '/');
+            if ($objectName !== '' && !str_contains($objectName, '..')) {
+                $endpoint = "{$sb['url']}/storage/v1/object/{$sb['bucket']}/{$objectName}";
+                $ch = curl_init($endpoint);
+                curl_setopt_array($ch, [
+                    CURLOPT_CUSTOMREQUEST  => 'DELETE',
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_TIMEOUT        => 10,
+                    CURLOPT_HTTPHEADER     => [
+                        'Authorization: Bearer ' . $sb['key'],
+                        'apikey: ' . $sb['key'],
+                    ],
+                ]);
+                @curl_exec($ch);
+                curl_close($ch);
+            }
+            return;
+        }
+    }
+
     $filename = basename($url);
     if ($filename === '' || $filename === '.' || $filename === '..') return;
     $fullPath = UPLOADS_DIR . $filename;
@@ -430,7 +506,7 @@ switch ($action) {
                 $primaryDeduct ?? '0.00'
             ]);
 
-            $newId = (int) $pdo->lastInsertId();
+            $newId = db_last_insert_id($pdo, 'menu_products', 'product_id');
 
             // Save cup size records in product_size_prices
             if ($hasSizes) {

@@ -74,7 +74,7 @@ function item_id_or_fail(array $d, PDO $pdo): int
 
 function duplicate_name_guard(PDOException $e): void
 {
-    if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
+    if (db_is_unique_violation($e)) {
         fail(409, 'An inventory item with that name already exists.');
     }
 }
@@ -99,7 +99,7 @@ switch ($action) {
             $pdo->prepare(
                 'INSERT INTO inventory (name, current_stock, unit_measure, restock_threshold) VALUES (?, ?, ?, ?)'
             )->execute([$name, $stock, $unit, $alert]);
-            $newItemId = (int) $pdo->lastInsertId();
+            $newItemId = db_last_insert_id($pdo, 'inventory', 'item_id');
             audit_log(
                 'inventory',
                 'stock_create',

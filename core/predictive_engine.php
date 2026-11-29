@@ -24,21 +24,29 @@ function predictive_calibrate_model(PDO $pdo): array
     $tz = new DateTimeZone('Asia/Manila');
     $now = new DateTimeImmutable('now', $tz);
 
+    $tsCol = db_qi($pdo, 'timestamp');
+    $txDateExpr = db_date_expr($pdo, $tsCol);
+
     // Aggregate completed transactions by calendar date
     $stmt = $pdo->query("
-        SELECT DATE(`timestamp`) as tx_date,
-               DAYOFWEEK(`timestamp`)-1 as dow,
-               MONTH(`timestamp`) as moy,
-               DAY(`timestamp`) as dom,
-               COUNT(*) as orders,
-               SUM(total_amount) as total_sales,
-               AVG(total_amount) as aov
+        SELECT {$txDateExpr} AS tx_date,
+               COUNT(*) AS orders,
+               SUM(total_amount) AS total_sales,
+               AVG(total_amount) AS aov
           FROM transactions
          WHERE status = 'Completed' AND total_amount > 0
          GROUP BY tx_date
          ORDER BY tx_date ASC
     ");
     $rawHistoricalDays = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rawHistoricalDays as &$rawDay) {
+        $dtDay = new DateTimeImmutable((string) $rawDay['tx_date'], $tz);
+        // 0=Sun..6=Sat matching MariaDB DAYOFWEEK()-1 and Postgres EXTRACT(DOW)
+        $rawDay['dow'] = (int) $dtDay->format('w');
+        $rawDay['moy'] = (int) $dtDay->format('n');
+        $rawDay['dom'] = (int) $dtDay->format('j');
+    }
+    unset($rawDay);
     $nDaysRaw = count($rawHistoricalDays);
 
     if ($nDaysRaw < 7) {
@@ -195,8 +203,9 @@ function predictive_calibrate_model(PDO $pdo): array
     $evalAccuracy = round(max(50.0, 100.0 - $evalWape), 1);
 
     // Hourly rush distribution weights (from actual completed transactions)
+    $hrExpr = db_hour_expr($pdo, $tsCol);
     $hourStmt = $pdo->query("
-        SELECT HOUR(`timestamp`) as hr, COUNT(*) as cnt, SUM(total_amount) as sales
+        SELECT {$hrExpr} as hr, COUNT(*) as cnt, SUM(total_amount) as sales
           FROM transactions
          WHERE status = 'Completed'
          GROUP BY hr
@@ -448,14 +457,16 @@ function predictive_classify_season(int $month): array
  */
 function predictive_get_actual_daily_map(PDO $pdo, string $startDate, string $endDate): array
 {
+    $tsCol = db_qi($pdo, 'timestamp');
+    $txDateExpr = db_date_expr($pdo, $tsCol);
     $stmt = $pdo->prepare("
-        SELECT DATE(`timestamp`) as tx_date,
+        SELECT {$txDateExpr} as tx_date,
                COUNT(*) as orders,
                COALESCE(SUM(total_amount), 0.0) as sales
           FROM transactions
          WHERE status = 'Completed'
-           AND `timestamp` >= :start
-           AND `timestamp` < :end
+           AND {$tsCol} >= :start
+           AND {$tsCol} < :end
          GROUP BY tx_date
     ");
     $stmt->execute([
@@ -474,14 +485,16 @@ function predictive_get_actual_daily_map(PDO $pdo, string $startDate, string $en
 
 function predictive_get_actual_hourly(PDO $pdo, string $dateStr): array
 {
+    $tsCol = db_qi($pdo, 'timestamp');
+    $hrExpr = db_hour_expr($pdo, $tsCol);
     $stmt = $pdo->prepare("
-        SELECT HOUR(`timestamp`) as hr,
+        SELECT {$hrExpr} as hr,
                COUNT(*) as orders,
                COALESCE(SUM(total_amount), 0.0) as sales
           FROM transactions
          WHERE status = 'Completed'
-           AND `timestamp` >= :start
-           AND `timestamp` < :end
+           AND {$tsCol} >= :start
+           AND {$tsCol} < :end
          GROUP BY hr
          ORDER BY hr ASC
     ");
@@ -507,14 +520,16 @@ function predictive_get_actual_monthly_map(PDO $pdo, int $year, ?string $maxDate
         : $yearEndExcl;
     $effectiveEnd = ($capEndExcl < $yearEndExcl) ? $capEndExcl : $yearEndExcl;
 
+    $tsCol = db_qi($pdo, 'timestamp');
+    $mExpr = db_month_expr($pdo, $tsCol);
     $stmt = $pdo->prepare("
-        SELECT MONTH(`timestamp`) as m_num,
+        SELECT {$mExpr} as m_num,
                COUNT(*) as orders,
                COALESCE(SUM(total_amount), 0.0) as sales
           FROM transactions
          WHERE status = 'Completed'
-           AND `timestamp` >= :start
-           AND `timestamp` < :end
+           AND {$tsCol} >= :start
+           AND {$tsCol} < :end
          GROUP BY m_num
          ORDER BY m_num ASC
     ");
@@ -534,6 +549,7 @@ function predictive_get_actual_monthly_map(PDO $pdo, int $year, ?string $maxDate
 
 function predictive_get_actual_products(PDO $pdo, string $startDate, string $endDate): array
 {
+    $tTsCol = 't.' . db_qi($pdo, 'timestamp');
     $stmt = $pdo->prepare("
         SELECT ti.product_id,
                COALESCE(p.name, ti.product_name) as name,
@@ -543,8 +559,8 @@ function predictive_get_actual_products(PDO $pdo, string $startDate, string $end
           JOIN transactions t ON t.transaction_id = ti.transaction_id
           LEFT JOIN menu_products p ON p.product_id = ti.product_id
          WHERE t.status = 'Completed'
-           AND t.`timestamp` >= :start
-           AND t.`timestamp` < :end
+           AND {$tTsCol} >= :start
+           AND {$tTsCol} < :end
          GROUP BY ti.product_id, name
     ");
     $stmt->execute([
@@ -564,6 +580,7 @@ function predictive_get_actual_products(PDO $pdo, string $startDate, string $end
 
 function predictive_get_actual_ingredients(PDO $pdo, string $startDate, string $endDate): array
 {
+    $tTsCol = 't.' . db_qi($pdo, 'timestamp');
     $stmt = $pdo->prepare("
         SELECT oi.item_id,
                oi.item_name,
@@ -572,8 +589,8 @@ function predictive_get_actual_ingredients(PDO $pdo, string $startDate, string $
           FROM order_ingredients oi
           JOIN transactions t ON t.transaction_id = oi.transaction_id
          WHERE t.status = 'Completed'
-           AND t.`timestamp` >= :start
-           AND t.`timestamp` < :end
+           AND {$tTsCol} >= :start
+           AND {$tTsCol} < :end
          GROUP BY oi.item_id, oi.item_name, oi.unit
     ");
     $stmt->execute([

@@ -204,6 +204,16 @@ $mockFilterSql = "";
 $mockFilterTql = "";
 
 $pdo = db();
+$tsCol = db_qi($pdo, 'timestamp');
+$tTsCol = 't.' . $tsCol;
+$dateTxExpr = db_date_expr($pdo, $tsCol);
+$dateWasteExpr = db_date_expr($pdo, 'wl.wasted_at');
+$yearTxExpr = db_year_expr($pdo, $tsCol);
+$monthTxExpr = db_month_expr($pdo, $tsCol);
+$ymTxExpr = db_ym_expr($pdo, $tsCol);
+$monTxExpr = db_month_abbr_expr($pdo, $tsCol);
+$monthFullTxExpr = db_month_full_expr($pdo, $tsCol);
+$hourTxExpr = db_hour_expr($pdo, $tsCol);
 
 // -----------------------------------------------------------------------------
 // Summary (orders, total, cash, gcash, pending, mock/real splits)
@@ -221,7 +231,7 @@ $stmt = $pdo->prepare(
             COALESCE(SUM(CASE WHEN status = 'Completed' AND is_mock = 1 THEN total_amount ELSE 0 END), 0) AS mock_total,
             COALESCE(SUM(CASE WHEN status = 'Completed' AND (is_mock = 0 OR is_mock IS NULL) THEN total_amount ELSE 0 END), 0) AS real_total
        FROM transactions
-      WHERE `timestamp` >= :start AND `timestamp` < :end"
+      WHERE {$tsCol} >= :start AND {$tsCol} < :end"
 );
 $stmt->execute([':start' => $startStr, ':end' => $endStr]);
 $s = $stmt->fetch() ?: ['orders' => 0, 'total' => 0, 'cash' => 0, 'gcash' => 0, 'pending' => 0, 'cancelled' => 0, 'voided' => 0, 'mock_orders' => 0, 'real_orders' => 0, 'mock_total' => 0, 'real_total' => 0];
@@ -252,7 +262,7 @@ $stmt = $pdo->prepare(
        FROM transaction_items ti
        JOIN transactions t   ON t.transaction_id = ti.transaction_id
        LEFT JOIN menu_products p ON p.product_id = ti.product_id
-      WHERE t.`timestamp` >= :start AND t.`timestamp` < :end AND t.status = 'Completed' {$mockFilterTql}
+      WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}
       GROUP BY name, category, macro_category
       ORDER BY qty DESC, revenue DESC, name ASC
       LIMIT 100"
@@ -282,13 +292,13 @@ foreach ($top as $tRow) {
 // Daily breakdown
 // -----------------------------------------------------------------------------
 $stmt = $pdo->prepare(
-    "SELECT DATE(`timestamp`) AS sale_date,
+    "SELECT {$dateTxExpr} AS sale_date,
             COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS orders,
             COALESCE(SUM(CASE WHEN status = 'Completed' THEN total_amount ELSE 0 END), 0) AS total,
             COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'Cash'  THEN total_amount ELSE 0 END), 0) AS cash,
             COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'GCash' THEN total_amount ELSE 0 END), 0) AS gcash
        FROM transactions
-      WHERE `timestamp` >= :start AND `timestamp` < :end {$mockFilterSql}
+      WHERE {$tsCol} >= :start AND {$tsCol} < :end {$mockFilterSql}
       GROUP BY sale_date
       ORDER BY sale_date DESC"
 );
@@ -305,7 +315,7 @@ $stmt = $pdo->prepare(
        FROM transaction_items ti
        JOIN transactions t ON t.transaction_id = ti.transaction_id
        LEFT JOIN menu_products p ON p.product_id = ti.product_id
-      WHERE t.`timestamp` >= :start AND t.`timestamp` < :end AND t.status = 'Completed' {$mockFilterTql}
+      WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}
       GROUP BY category
       ORDER BY revenue DESC"
 );
@@ -317,7 +327,8 @@ $categories = $stmt->fetchAll();
 // -----------------------------------------------------------------------------
 $availableYears = [];
 try {
-    $yStmt = $pdo->query("SELECT DISTINCT YEAR(`timestamp`) AS yr FROM transactions WHERE status = 'Completed' ORDER BY yr DESC");
+    $yrSql = "SELECT DISTINCT {$yearTxExpr} AS yr FROM transactions WHERE status = 'Completed' ORDER BY yr DESC";
+    $yStmt = $pdo->query($yrSql);
     $availableYears = array_map(static fn($r) => (int)$r['yr'], $yStmt->fetchAll());
 } catch (\Throwable $e) {}
 if (empty($availableYears)) {
@@ -362,7 +373,7 @@ $cancelledLossStmt = $pdo->prepare("
         COUNT(transaction_id) AS cancelled_orders,
         COALESCE(SUM(total_amount), 0.00) AS income_loss_php
     FROM transactions
-    WHERE `timestamp` >= :start AND `timestamp` < :end
+    WHERE {$tsCol} >= :start AND {$tsCol} < :end
       AND status IN ('Cancelled', 'Voided') {$mockFilterSql}
 ");
 $cancelledLossStmt->execute([':start' => $startStr, ':end' => $endStr]);
@@ -370,7 +381,7 @@ $cLoss = $cancelledLossStmt->fetch() ?: ['cancelled_orders' => 0, 'income_loss_p
 
 $wasteTrendStmt = $pdo->prepare("
     SELECT
-        DATE(wl.wasted_at) AS waste_date,
+        {$dateWasteExpr} AS waste_date,
         COUNT(DISTINCT wl.waste_id) AS events,
         COALESCE(SUM(wl.estimated_cost_php), 0.00) AS cost_php
     FROM waste_log wl
@@ -392,17 +403,17 @@ $bestDay = null;
 
 if ($rangeType === 'year') {
     $mStmt = $pdo->prepare(
-        "SELECT MONTH(`timestamp`) AS m_num,
-                DATE_FORMAT(`timestamp`, '%Y-%m') AS m_key,
-                DATE_FORMAT(`timestamp`, '%b') AS m_name,
-                DATE_FORMAT(`timestamp`, '%M') AS m_full_name,
+        "SELECT {$monthTxExpr} AS m_num,
+                {$ymTxExpr} AS m_key,
+                {$monTxExpr} AS m_name,
+                {$monthFullTxExpr} AS m_full_name,
                 COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS orders,
                 COALESCE(SUM(CASE WHEN status = 'Completed' THEN total_amount ELSE 0 END), 0) AS total,
                 COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'Cash' THEN total_amount ELSE 0 END), 0) AS cash,
                 COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'GCash' THEN total_amount ELSE 0 END), 0) AS gcash,
-                COUNT(DISTINCT CASE WHEN status = 'Completed' THEN DATE(`timestamp`) END) AS active_days
+                COUNT(DISTINCT CASE WHEN status = 'Completed' THEN {$dateTxExpr} END) AS active_days
            FROM transactions
-          WHERE `timestamp` >= :start AND `timestamp` < :end {$mockFilterSql}
+          WHERE {$tsCol} >= :start AND {$tsCol} < :end {$mockFilterSql}
           GROUP BY m_num, m_key, m_name, m_full_name
           ORDER BY m_num ASC"
     );
@@ -510,7 +521,7 @@ if ($rangeType === 'year') {
            FROM transaction_items ti
            JOIN transactions t   ON t.transaction_id = ti.transaction_id
            LEFT JOIN menu_products p ON p.product_id = ti.product_id
-          WHERE t.`timestamp` >= :start AND t.`timestamp` < :end AND t.status = 'Completed' {$mockFilterTql}
+          WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}
           GROUP BY name, category, macro_category, size_code, size_label, size_oz
           ORDER BY qty DESC, revenue DESC, name ASC"
     );
@@ -564,11 +575,11 @@ $avgDailyRev = $operatingDays > 0 ? round($totSales / $operatingDays, 2) : 0.0;
 $hours = [];
 if ($rangeType === 'date' || $rangeType === 'today' || $startDateStr === $endDateStr) {
     $stmt = $pdo->prepare(
-        "SELECT HOUR(`timestamp`) AS sale_hour,
+        "SELECT {$hourTxExpr} AS sale_hour,
                 COUNT(*)          AS orders,
                 COALESCE(SUM(total_amount), 0) AS total
            FROM transactions
-          WHERE `timestamp` >= :start AND `timestamp` < :end AND status = 'Completed' {$mockFilterSql}
+          WHERE {$tsCol} >= :start AND {$tsCol} < :end AND status = 'Completed' {$mockFilterSql}
           GROUP BY sale_hour
           ORDER BY sale_hour ASC"
     );
