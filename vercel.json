@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "mkdir -p _api_src && mv api/*.php _api_src/ && cp core/vercel_router.php api/router.php",
+  "buildCommand": "mkdir -p _api_src && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done",
   "functions": {
     "api/router.php": {
       "runtime": "vercel-php@0.7.3",
