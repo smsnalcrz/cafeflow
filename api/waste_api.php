@@ -290,7 +290,7 @@ $prodLossStmt = $pdo->prepare("
     JOIN transactions t ON t.transaction_id = ti.transaction_id
     LEFT JOIN menu_products mp ON mp.product_id = ti.product_id
     WHERE {$txWhereSql}
-    GROUP BY ti.product_id, product_name, category
+    GROUP BY ti.product_id, COALESCE(mp.name, ti.product_name, 'Unknown'), COALESCE(mp.category, 'General')
     ORDER BY income_loss_php DESC, qty_cancelled DESC
 ");
 $prodLossStmt->execute($txParams);

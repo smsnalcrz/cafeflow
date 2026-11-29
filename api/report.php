@@ -263,7 +263,7 @@ $stmt = $pdo->prepare(
        JOIN transactions t   ON t.transaction_id = ti.transaction_id
        LEFT JOIN menu_products p ON p.product_id = ti.product_id
       WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}
-      GROUP BY name, category, macro_category
+      GROUP BY COALESCE(p.name, ti.product_name), COALESCE(p.category, 'Other'), macro_category
       ORDER BY qty DESC, revenue DESC, name ASC
       LIMIT 100"
 );
@@ -316,7 +316,7 @@ $stmt = $pdo->prepare(
        JOIN transactions t ON t.transaction_id = ti.transaction_id
        LEFT JOIN menu_products p ON p.product_id = ti.product_id
       WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}
-      GROUP BY category
+      GROUP BY COALESCE(p.category, 'Other')
       ORDER BY revenue DESC"
 );
 $stmt->execute([':start' => $startStr, ':end' => $endStr]);
@@ -522,7 +522,12 @@ if ($rangeType === 'year') {
            JOIN transactions t   ON t.transaction_id = ti.transaction_id
            LEFT JOIN menu_products p ON p.product_id = ti.product_id
           WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}
-          GROUP BY name, category, macro_category, size_code, size_label, size_oz
+          GROUP BY COALESCE(p.name, ti.product_name),
+                   COALESCE(p.category, 'Other'),
+                   macro_category,
+                   COALESCE(NULLIF(ti.size_code, ''), 'Standard'),
+                   COALESCE(NULLIF(ti.size_label, ''), 'Standard'),
+                   COALESCE(ti.size_oz, 0)
           ORDER BY qty DESC, revenue DESC, name ASC"
     );
     $pStmt->execute([':start' => $startStr, ':end' => $endStr]);

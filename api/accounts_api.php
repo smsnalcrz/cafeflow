@@ -21,19 +21,19 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // -----------------------------------------------------------------------------
 if ($method === 'GET') {
     release_session_lock();
-    $rows = $pdo->query('
+    $rows = $pdo->query("
         SELECT user_id, full_name, username, email, role, status, created_at, updated_at, last_login,
                two_factor_enabled, two_factor_confirmed_at, two_factor_reenroll_required
           FROM users
          ORDER BY 
            CASE status 
-             WHEN "pending" THEN 1 
-             WHEN "active" THEN 2 
+             WHEN 'pending' THEN 1 
+             WHEN 'active' THEN 2 
              ELSE 3 
            END ASC,
            role ASC,
            created_at DESC
-    ')->fetchAll();
+    ")->fetchAll();
 
     $total = count($rows);
     $baristas = 0;

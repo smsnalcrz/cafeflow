@@ -492,7 +492,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
           JOIN transactions t ON t.transaction_id = ti.transaction_id
           LEFT JOIN menu_products mp ON mp.product_id = ti.product_id
           $whereT AND t.status = 'Completed'
-         GROUP BY product_name, category, macro_type
+         GROUP BY COALESCE(mp.name, ti.product_name, 'Item'), COALESCE(mp.category, 'Standard'), macro_type
          ORDER BY units_sold DESC, gross_rev DESC
     ");
     $prodStmt->execute($params);

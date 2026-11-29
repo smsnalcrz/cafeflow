@@ -561,7 +561,7 @@ function predictive_get_actual_products(PDO $pdo, string $startDate, string $end
          WHERE t.status = 'Completed'
            AND {$tTsCol} >= :start
            AND {$tTsCol} < :end
-         GROUP BY ti.product_id, name
+         GROUP BY ti.product_id, COALESCE(p.name, ti.product_name)
     ");
     $stmt->execute([
         ':start' => $startDate . ' 00:00:00',

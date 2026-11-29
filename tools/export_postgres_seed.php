@@ -145,6 +145,14 @@ foreach ($tables as $tMeta) {
                     $row['metadata_json'] = null;
                 }
             }
+            if ($table === 'user_sessions') {
+                if (!in_array((string) ($row['auth_method'] ?? ''), ['password', 'password_2fa', 'direct_2fa', 'remember_me'], true)) {
+                    $row['auth_method'] = 'password';
+                }
+                if (isset($row['logout_reason']) && !in_array((string) $row['logout_reason'], ['user_logout', 'timeout', 'revoked', 'session_expired'], true)) {
+                    $row['logout_reason'] = null;
+                }
+            }
             $vals = [];
             foreach ($cols as $c) {
                 $vals[] = pg_literal($row[$c]);
