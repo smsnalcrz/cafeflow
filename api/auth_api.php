@@ -111,6 +111,9 @@ if ($action === 'login') {
     // Case A: Administrative reset requires 2FA re-enrollment
     if (!empty($user['two_factor_reenroll_required'])) {
         init_session();
+        if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
+            @session_regenerate_id(true);
+        }
         $_SESSION['pending_2fa'] = [
             'user_id'     => (int) $user['user_id'],
             'username'    => $user['username'],
@@ -160,6 +163,9 @@ if ($action === 'login') {
         }
 
         init_session();
+        if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
+            @session_regenerate_id(true);
+        }
         $_SESSION['pending_2fa'] = [
             'user_id'     => (int) $user['user_id'],
             'username'    => $user['username'],
@@ -426,6 +432,7 @@ if ($action === 'login_via_2fa') {
     } elseif ($code !== '') {
         if (!preg_match('/^\d{6}$/', $code)) {
             record_2fa_attempt($userId, $clientIp, 'totp', false, $pdo);
+            record_login_attempt($clientIp, (string)$user['username'], false, $pdo);
             fail(401, 'Invalid authentication code. Please try again.');
         }
 
@@ -533,6 +540,9 @@ if ($action === 'forgot_password_init') {
     }
 
     init_session();
+    if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
+        @session_regenerate_id(true);
+    }
     $_SESSION['pending_password_reset'] = [
         'user_id'    => (int) $user['user_id'],
         'username'   => $user['username'],
@@ -595,6 +605,7 @@ if ($action === 'forgot_password_verify') {
     } elseif ($code !== '') {
         if (!preg_match('/^\d{6}$/', $code)) {
             record_2fa_attempt($userId, $clientIp, 'totp', false, $pdo);
+            record_login_attempt($clientIp, (string)$user['username'], false, $pdo);
             fail(401, 'Invalid authentication code. Please try again.');
         }
 
@@ -676,10 +687,11 @@ if ($action === 'forgot_password_complete') {
         fail(403, 'Account is inactive or not found.');
     }
 
-    // Update password hash ONLY. Leave two_factor_secret and all 2FA settings completely intact!
+    // Update password hash ONLY and revoke existing sessions/remembered tokens
     $passHash = password_hash($newPassword, PASSWORD_DEFAULT);
     $upStmt = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE user_id = ?');
     $upStmt->execute([$passHash, $userId]);
+    revoke_user_sessions_and_tokens($pdo, $userId, 'revoked');
 
     log_security_audit($pdo, $userId, $userId, 'forgot_password_reset_success');
     clear_pending_password_reset();

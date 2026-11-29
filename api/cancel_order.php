@@ -110,7 +110,12 @@ try {
         $wasteKeywords = ['spill', 'spillage', 'waste', 'dropped', 'ruined', 'burned', 'burnt', 'spoiled', 'curdled', 'tapon'];
         $wasteIncurred = false;
         if ($isWasteParam !== null) {
-            $wasteIncurred = (bool) $isWasteParam;
+            if (is_bool($isWasteParam)) {
+                $wasteIncurred = $isWasteParam;
+            } else {
+                $parsedBool = filter_var($isWasteParam, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                $wasteIncurred = $parsedBool ?? (bool)$isWasteParam;
+            }
         } else {
             $lowerReason = strtolower($reason);
             foreach ($wasteKeywords as $kw) {
@@ -146,11 +151,17 @@ try {
             // Unprepared orders: customer changed mind, cashier error, etc.
             // Release reserved stock using immutable order_ingredients snapshot (Tasks 04, 06, 17)
             if ($stockDeducted === 1) {
-                $oiStmt = $pdo->prepare('SELECT item_id, item_name, unit, amount_used FROM order_ingredients WHERE transaction_id = ?');
+                $oiStmt = $pdo->prepare('SELECT item_id, item_name, unit, amount_used FROM order_ingredients WHERE transaction_id = ? ORDER BY item_id ASC');
                 $oiStmt->execute([$transactionId]);
                 $snapItems = $oiStmt->fetchAll(PDO::FETCH_ASSOC);
 
                 if (!empty($snapItems)) {
+                    // Lock inventory rows in ascending item_id order to prevent deadlocks with checkout.php
+                    $invIds = array_values(array_unique(array_map(static fn($r) => (int)$r['item_id'], $snapItems)));
+                    sort($invIds);
+                    $invMarks = implode(',', array_fill(0, count($invIds), '?'));
+                    $pdo->prepare("SELECT item_id FROM inventory WHERE item_id IN ($invMarks) ORDER BY item_id ASC FOR UPDATE")->execute($invIds);
+
                     $restoreStmt = $pdo->prepare('UPDATE inventory SET current_stock = current_stock + ? WHERE item_id = ?');
                     foreach ($snapItems as $r) {
                         $restoreStmt->execute([$r['amount_used'], $r['item_id']]);

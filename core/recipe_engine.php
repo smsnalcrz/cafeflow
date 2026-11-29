@@ -330,6 +330,12 @@ function resolve_inventory_item(string $name, array $invMap): ?array
  * @param string|null $sizeLabel Optional label indicating size/temperature (e.g. '12oz Hot', '16oz Cold')
  * @return array      List of ['item_id' => int, 'name' => string, 'unit' => string, 'amount' => float]
  */
+function is_beverage_category(string $category): bool
+{
+    $c = strtolower(trim($category));
+    return !preg_match('/\b(pastry|meals?|sandwich(?:es)?|snacks?|croffles?|coffles?|food|dessert)\b/i', $c);
+}
+
 function calculate_product_consumption(array $product, ?string $sizeCode, int $quantity, PDO $pdo, ?string $sizeLabel = null): array
 {
     if ($quantity <= 0) return [];
@@ -337,7 +343,7 @@ function calculate_product_consumption(array $product, ?string $sizeCode, int $q
     $pId = (int) ($product['product_id'] ?? 0);
     $category = strtolower(trim($product['category'] ?? 'general'));
     $pName = strtolower(trim($product['name'] ?? ''));
-    $isBeverage = !in_array($category, ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'coffle'], true);
+    $isBeverage = is_beverage_category($category);
 
     // Hot beverage detection (explicit cold takes precedence)
     $isExplicitCold = ($sizeLabel !== null && str_contains(strtolower($sizeLabel), 'cold')) ||
@@ -400,8 +406,8 @@ function calculate_product_consumption(array $product, ?string $sizeCode, int $q
 
             // Hot vs Cold packaging and ice rules
             if ($isHotDrink) {
-                // Hot drinks never take ice, straws, or cold flat lids
-                if (str_contains($ingNameLower, 'ice') || str_contains($ingNameLower, 'straw') || str_contains($ingNameLower, 'flat lid')) {
+                // Hot drinks never take ice cubes, straws, or cold flat lids (word-boundary avoids matching "spiced", "sliced", "juice")
+                if (preg_match('/\bice\b/', $ingNameLower) || str_contains($ingNameLower, 'straw') || str_contains($ingNameLower, 'flat lid')) {
                     continue;
                 }
                 // Skip 16oz or 22oz cold cups for hot drinks
@@ -768,7 +774,7 @@ function evaluate_single_size_stock(array $product, ?string $sizeCode, PDO $pdo,
 function evaluate_product_stock_state(array $product, PDO $pdo, ?array $invItemMap = null): string
 {
     $category = trim($product['category'] ?? '');
-    $isBeverage = !in_array(strtolower($category), ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'coffle'], true);
+    $isBeverage = is_beverage_category($category);
     $hasSizes = !empty($product['has_sizes']) && $isBeverage;
 
     if ($hasSizes) {
@@ -862,8 +868,8 @@ function estimate_ingredient_cost_cents(string $name, string $unit, float $amoun
         $centavosPerUnit = 30.0; // ₱0.30 / ml
     } elseif (str_contains($n, 'powder')) {
         $centavosPerUnit = 60.0; // ₱0.60 / g
-    } elseif (str_contains($n, 'ice')) {
-        $centavosPerUnit = 1.5; // ₱0.015 / g
+    } elseif (preg_match('/\bice\b/', $n)) {
+        $centavosPerUnit = 1.5; // ₱0.015 / g (word-boundary avoids matching "sliced" / "juice")
     } elseif (str_contains($n, 'croissant') || str_contains($n, 'croffle')) {
         $centavosPerUnit = 4500.0; // ₱45.00 / pc
     } elseif (str_contains($n, 'fries')) {

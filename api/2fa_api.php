@@ -82,6 +82,7 @@ if (!validate_csrf_token($csrfToken)) {
 }
 
 $action = trim($data['action'] ?? '');
+$clientIp = get_client_ip();
 
 // Fetch fresh user record
 $stmt = $pdo->prepare('SELECT * FROM users WHERE user_id = ? LIMIT 1');
@@ -95,6 +96,10 @@ if (!$targetUser || $targetUser['status'] !== 'active') {
 // 1. Action: setup_init (Initialize 2FA Enrollment)
 // -----------------------------------------------------------------------------
 if ($action === 'setup_init') {
+    if (is_login_rate_limited($clientIp, (string)$targetUser['username'], $pdo)) {
+        fail(429, 'Too many failed password attempts. Please wait 15 minutes before trying again.');
+    }
+
     // Require current password for security verification
     $password = (string) ($data['password'] ?? $data['current_password'] ?? '');
     if ($password === '') {
@@ -102,8 +107,10 @@ if ($action === 'setup_init') {
     }
 
     if (!password_verify($password, $targetUser['password_hash'])) {
+        record_login_attempt($clientIp, (string)$targetUser['username'], false, $pdo);
         fail(401, 'Incorrect password. Verification failed.');
     }
+    record_login_attempt($clientIp, (string)$targetUser['username'], true, $pdo);
 
     // Generate fresh Base32 TOTP secret
     $secret = totp_generate_secret();
@@ -130,6 +137,10 @@ if ($action === 'setup_init') {
 // 2. Action: setup_confirm (Verify TOTP Code and Activate 2FA)
 // -----------------------------------------------------------------------------
 if ($action === 'setup_confirm') {
+    if (is_2fa_rate_limited($activeUserId, $clientIp, $pdo)) {
+        fail(429, 'Too many failed 2FA verification attempts. Please wait 15 minutes before trying again.');
+    }
+
     $enrollment = $_SESSION['pending_enrollment'] ?? null;
     if (
         !$enrollment ||
@@ -144,6 +155,7 @@ if ($action === 'setup_confirm') {
 
     $code = trim($data['code'] ?? '');
     if (!preg_match('/^\d{6}$/', $code)) {
+        record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(422, 'Please enter a valid 6-digit authentication code.');
     }
 
@@ -151,8 +163,10 @@ if ($action === 'setup_confirm') {
     $matchedStep = totp_find_matching_step($secret, $code, null, 1, null);
 
     if ($matchedStep === null) {
+        record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(401, 'Invalid authentication code. Please check your authenticator app and try again.');
     }
+    record_2fa_attempt($activeUserId, $clientIp, 'totp', true, $pdo);
 
     // Code is valid! Encrypt secret and generate recovery codes
     $encryptedSecret = totp_encrypt_secret($secret);
@@ -179,8 +193,12 @@ if ($action === 'setup_confirm') {
 
     // If user was completing forced re-enrollment, finalize their session
     if ($isReenrolling) {
+        $rememberMe = !empty($pending2fa['remember_me']);
         clear_pending_2fa();
-        login_user($targetUser);
+        login_user($targetUser, 'password_2fa');
+        if ($rememberMe) {
+            set_remember_me_token($activeUserId, $pdo);
+        }
     }
 
     send_json([
@@ -214,6 +232,10 @@ if ($action === 'disable_2fa') {
         fail(400, 'Two-Factor Authentication is not currently enabled on this account.');
     }
 
+    if (is_login_rate_limited($clientIp, (string)$targetUser['username'], $pdo) || is_2fa_rate_limited($activeUserId, $clientIp, $pdo)) {
+        fail(429, 'Too many failed verification attempts. Please wait 15 minutes before trying again.');
+    }
+
     $password = (string) ($data['password'] ?? $data['current_password'] ?? '');
     $code = trim($data['code'] ?? '');
 
@@ -221,10 +243,12 @@ if ($action === 'disable_2fa') {
         fail(422, 'Current password is required to disable Two-Factor Authentication.');
     }
     if (!password_verify($password, $targetUser['password_hash'])) {
+        record_login_attempt($clientIp, (string)$targetUser['username'], false, $pdo);
         fail(401, 'Incorrect password. Verification failed.');
     }
 
     if (!preg_match('/^\d{6}$/', $code)) {
+        record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(422, 'A valid 6-digit authentication code is required to disable 2FA.');
     }
 
@@ -238,8 +262,11 @@ if ($action === 'disable_2fa') {
     $matchedStep = totp_find_matching_step($secret, $code, null, 1, $lastStep);
 
     if ($matchedStep === null) {
+        record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(401, 'Invalid authentication code.');
     }
+    record_login_attempt($clientIp, (string)$targetUser['username'], true, $pdo);
+    record_2fa_attempt($activeUserId, $clientIp, 'totp', true, $pdo);
 
     // Reset 2FA fields transactionally
     $pdo->beginTransaction();
@@ -286,6 +313,10 @@ if ($action === 'regenerate_recovery_codes') {
         fail(400, 'Two-Factor Authentication is not enabled on this account.');
     }
 
+    if (is_login_rate_limited($clientIp, (string)$targetUser['username'], $pdo) || is_2fa_rate_limited($activeUserId, $clientIp, $pdo)) {
+        fail(429, 'Too many failed verification attempts. Please wait 15 minutes before trying again.');
+    }
+
     $password = (string) ($data['password'] ?? $data['current_password'] ?? '');
     $code = trim($data['code'] ?? '');
 
@@ -293,10 +324,12 @@ if ($action === 'regenerate_recovery_codes') {
         fail(422, 'Current password is required to regenerate recovery codes.');
     }
     if (!password_verify($password, $targetUser['password_hash'])) {
+        record_login_attempt($clientIp, (string)$targetUser['username'], false, $pdo);
         fail(401, 'Incorrect password. Verification failed.');
     }
 
     if (!preg_match('/^\d{6}$/', $code)) {
+        record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(422, 'A valid 6-digit authentication code is required.');
     }
 
@@ -310,6 +343,7 @@ if ($action === 'regenerate_recovery_codes') {
     $matchedStep = totp_find_matching_step($secret, $code, null, 1, $lastStep);
 
     if ($matchedStep === null) {
+        record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(401, 'Invalid authentication code.');
     }
 
@@ -324,13 +358,26 @@ if ($action === 'regenerate_recovery_codes') {
                SET two_factor_recovery_codes = ?,
                    two_factor_last_used_step = ?
              WHERE user_id = ?
+               AND (two_factor_last_used_step IS NULL OR two_factor_last_used_step < ?)
         ');
-        $up->execute([$hashesJson, $matchedStep, $activeUserId]);
+        $up->execute([$hashesJson, $matchedStep, $activeUserId, $matchedStep]);
+        if ($up->rowCount() === 0) {
+            $pdo->rollBack();
+            record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
+            fail(401, 'This authentication code has already been used. Please wait for the next 30-second code.');
+        }
         $pdo->commit();
     } catch (Throwable $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($e instanceof ApiError) {
+            throw $e;
+        }
         fail(500, 'Failed to update recovery codes.');
     }
+    record_login_attempt($clientIp, (string)$targetUser['username'], true, $pdo);
+    record_2fa_attempt($activeUserId, $clientIp, 'totp', true, $pdo);
 
     log_security_audit($pdo, $activeUserId, $activeUserId, '2fa_regenerate_recovery_codes');
 

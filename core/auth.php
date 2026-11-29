@@ -105,16 +105,23 @@ function current_user(bool $forceFresh = false): ?array
     try {
         $pdo = db();
         $stmt = $pdo->prepare('
-            SELECT u.user_id, u.full_name, u.username, u.email, u.role, u.status, u.created_at, u.last_login
+            SELECT u.user_id, u.full_name, u.username, u.email, u.role, u.status, u.created_at, u.last_login,
+                   u.two_factor_reenroll_required
               FROM users u
-             WHERE u.user_id = ? AND NOT EXISTS (
-                 SELECT 1 FROM user_sessions WHERE session_id = ? AND logout_at IS NOT NULL
-             ) LIMIT 1');
-        $stmt->execute([$_SESSION['user_id'], $_SESSION['audit_tracking_id'] ?? null]);
+             WHERE u.user_id = ?
+               AND (
+                   ? IS NULL
+                   OR NOT EXISTS (
+                       SELECT 1 FROM user_sessions WHERE session_id = ? AND logout_at IS NOT NULL
+                   )
+               )
+             LIMIT 1');
+        $trackId = !empty($_SESSION['audit_tracking_id']) ? (string)$_SESSION['audit_tracking_id'] : null;
+        $stmt->execute([$_SESSION['user_id'], $trackId, $trackId]);
         $user = $stmt->fetch();
 
-        // Inactive or pending accounts cannot stay authenticated
-        if (!$user || $user['status'] !== 'active') {
+        // Inactive, pending, or forced-2FA-reenroll accounts cannot stay authenticated
+        if (!$user || $user['status'] !== 'active' || !empty($user['two_factor_reenroll_required'])) {
             logout_user('revoked');
             return null;
         }
@@ -379,7 +386,7 @@ function get_csrf_token(): string
 /**
  * Validates CSRF token from header or request.
  */
-function validate_csrf_token(?string $token = null): bool
+function validate_csrf_token(mixed $token = null): bool
 {
     init_session();
     if (empty($_SESSION['csrf_token'])) {
@@ -389,6 +396,24 @@ function validate_csrf_token(?string $token = null): bool
         $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? null);
     }
     return is_string($token) && hash_equals($_SESSION['csrf_token'], $token);
+}
+
+/**
+ * Revokes all active sessions and remember-me tokens for a target user.
+ */
+function revoke_user_sessions_and_tokens(PDO $pdo, int $userId, string $reason = 'revoked'): void
+{
+    $stmtSess = $pdo->prepare('
+        UPDATE user_sessions
+           SET logout_at = NOW(3),
+               duration_seconds = GREATEST(0, TIMESTAMPDIFF(SECOND, login_at, NOW(3))),
+               logout_reason = ?
+         WHERE user_id = ? AND logout_at IS NULL
+    ');
+    $stmtSess->execute([$reason, $userId]);
+
+    $stmtTok = $pdo->prepare('DELETE FROM user_remember_tokens WHERE user_id = ?');
+    $stmtTok->execute([$userId]);
 }
 
 /**
@@ -422,7 +447,9 @@ function record_login_attempt(string $ip, string $username, bool $success, PDO $
         $stmt = $pdo->prepare('INSERT INTO login_attempts (ip_address, username, success) VALUES (?, ?, ?)');
         $stmt->execute([$ip, $username, $success ? 1 : 0]);
         if ($success) {
-            $del = $pdo->prepare('DELETE FROM login_attempts WHERE (ip_address = ? OR username = ?) AND success = 0');
+            // Only clear failed attempts matching BOTH this client IP and username so a user
+            // logging into another account cannot reset brute-force counters on this IP.
+            $del = $pdo->prepare('DELETE FROM login_attempts WHERE ip_address = ? AND username = ? AND success = 0');
             $del->execute([$ip, $username]);
         } else {
             // Task 11: Record failed authentication attempt in security audit trail
@@ -457,16 +484,17 @@ function is_2fa_rate_limited(int $userId, string $ip, PDO $pdo): bool
 {
     try {
         $stmt = $pdo->prepare("
-            SELECT COUNT(*) 
-              FROM two_factor_attempts 
-             WHERE user_id = ? 
-               AND ip_address = ?
-               AND success = 0 
+            SELECT
+                SUM(CASE WHEN ip_address = ? THEN 1 ELSE 0 END) AS ip_fails,
+                COUNT(*) AS account_fails
+              FROM two_factor_attempts
+             WHERE user_id = ?
+               AND success = 0
                AND attempt_time > DATE_SUB(NOW(), INTERVAL 15 MINUTE)
         ");
-        $stmt->execute([$userId, $ip]);
-        $fails = (int) $stmt->fetchColumn();
-        return $fails >= 5;
+        $stmt->execute([$ip, $userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        return ((int)($row['ip_fails'] ?? 0) >= 5) || ((int)($row['account_fails'] ?? 0) >= 10);
     } catch (Throwable $e) {
         error_log('[CafeFlow 2FA RateLimit] ' . $e->getMessage());
         return false;

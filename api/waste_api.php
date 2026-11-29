@@ -78,7 +78,7 @@ if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$year
 } elseif ($period === 'monthly' || $monthParam) {
     $period = 'monthly';
     $rawMonth = $monthParam ?? $dateParam ?? $startParam;
-    if ($rawMonth && preg_match('/^(\d{4})-(\d{2})/', (string)$rawMonth, $m)) {
+    if ($rawMonth && is_string($rawMonth) && preg_match('/^(\d{4})-(\d{2})$/', $rawMonth, $m)) {
         $rawYear = (int)$m[1];
         $rawMonthNum = (int)$m[2];
         if ($rawYear < 2000 || $rawYear > 2100 || $rawMonthNum < 1 || $rawMonthNum > 12) {
@@ -215,12 +215,21 @@ $wasteSum = $summaryStmt->fetch() ?: [
 // Unified ledger: include all recorded waste & cancellation events
 $includeMock = true;
 
-$txWhere = ['t.`timestamp` >= :start', 't.`timestamp` < :end', "t.status IN ('Cancelled', 'Voided')"];
+$txTimeExpr = "COALESCE(t.cancelled_at, t.`timestamp`)";
+$txWhere = ["{$txTimeExpr} >= :start", "{$txTimeExpr} < :end", "t.status IN ('Cancelled', 'Voided')"];
 $txParams = [':start' => $startStr, ':end' => $endStr];
 
 if ($userId !== null) {
     $txWhere[] = 't.cancelled_by_user_id = :tx_user_id';
     $txParams[':tx_user_id'] = $userId;
+}
+if ($productId !== null) {
+    $txWhere[] = 'EXISTS (SELECT 1 FROM transaction_items ti_f WHERE ti_f.transaction_id = t.transaction_id AND ti_f.product_id = :tx_prod_id)';
+    $txParams[':tx_prod_id'] = $productId;
+}
+if ($itemId !== null) {
+    $txWhere[] = 'EXISTS (SELECT 1 FROM waste_log wl_f WHERE wl_f.transaction_id = t.transaction_id AND wl_f.item_id = :tx_item_id)';
+    $txParams[':tx_item_id'] = $itemId;
 }
 $txWhereSql = implode(' AND ', $txWhere);
 

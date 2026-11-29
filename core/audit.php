@@ -46,7 +46,14 @@ if (!function_exists('audit_log')) {
             }
 
             $pdo = $existingPdo ?: db();
-            $user = $actorUser ?: current_user();
+            $user = $actorUser;
+            if (!$user && !empty($_SESSION['user_id'])) {
+                $user = [
+                    'user_id'  => (int) $_SESSION['user_id'],
+                    'username' => $_SESSION['username'] ?? 'unknown',
+                    'role'     => $_SESSION['user_role'] ?? 'unknown',
+                ];
+            }
 
             $userId = null;
             $username = 'system';

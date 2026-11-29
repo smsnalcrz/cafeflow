@@ -683,8 +683,8 @@
   padding: 2px 7px;
   border-radius: 20px;
   background: var(--green-light);
-  color: #13612d;
-  border: 1px solid #bce6ca;
+  color: var(--green);
+  border: 1px solid rgba(46, 125, 91, 0.35);
   margin-left: 5px;
   white-space: nowrap;
   flex-shrink: 0;

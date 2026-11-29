@@ -370,13 +370,14 @@ function predictive_compute_daily(
     bool $applyOperatingRatio = false
 ): array {
     $dt = new DateTimeImmutable($dateStr);
+    $refDay = new DateTimeImmutable($referenceDate->format('Y-m-d'));
     $dow = (int) $dt->format('w');
     $moy = (int) $dt->format('n');
     $dom = (int) $dt->format('j');
     $isPayday = in_array($dom, [15, 30, 31], true);
     $isWeekend = ($dow === 0 || $dow === 5 || $dow === 6);
 
-    $daysDelta = (int) $referenceDate->diff($dt)->format('%r%a');
+    $daysDelta = (int) $refDay->diff($dt)->format('%r%a');
     $daysDeltaClamped = max(-60, min(120, $daysDelta));
     $trendAdjustedBase = max(250.0, $cal['grand_daily_mean'] + ($cal['trend_slope_daily'] * $daysDeltaClamped));
 
@@ -1030,6 +1031,18 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             ];
         }
 
+        // Include off-hour completed sales (00:00–05:59, 23:00–23:59) in daily actual totals
+        if ($showDayActuals) {
+            foreach ($actHourly as $hrNum => $hrRow) {
+                $hrInt = (int) $hrNum;
+                if ($hrInt < 6 || $hrInt > 22) {
+                    $hasActuals = true;
+                    $totActualSales += (float) ($hrRow['sales'] ?? 0.0);
+                    $totActualOrders += (int) ($hrRow['orders'] ?? 0);
+                }
+            }
+        }
+
         // Rank top hours dynamically
         usort($hourlyRanking, fn($a, $b) => $b['sales'] <=> $a['sales']);
         $topRushHour = $hourlyRanking[0];
@@ -1387,7 +1400,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
     // YEARLY HORIZON
     // -------------------------------------------------------------
     $yearParam = (int) ($params['year'] ?? 0);
-    if ($yearParam < 2024 || $yearParam > 2035) {
+    if ($yearParam < 2020 || $yearParam > 2035) {
         $yearParam = (int) $now->format('Y');
     }
 

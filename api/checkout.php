@@ -136,15 +136,17 @@ foreach ($rawItems as $row) {
 
 
 
-    $sizeCode = isset($row['size_code']) && is_string($row['size_code']) ? trim($row['size_code']) : null;
+    $sizeCode = isset($row['size_code']) && is_string($row['size_code']) ? substr(trim($row['size_code']), 0, 30) : null;
 
-    $sizeLabel = isset($row['size_label']) && is_string($row['size_label']) ? trim($row['size_label']) : null;
+    $sizeLabel = isset($row['size_label']) && is_string($row['size_label']) ? substr(trim($row['size_label']), 0, 50) : null;
 
     $sizeOz = as_int($row['size_oz'] ?? null, 1, 128);
 
 
 
-    $key = $productId . ':' . ($sizeCode ?? 'default');
+    $groupSize = ($sizeCode !== null && $sizeCode !== '') ? strtolower($sizeCode) : ($sizeOz ? ($sizeOz . 'oz') : 'default');
+    $groupLabel = ($sizeLabel !== null && $sizeLabel !== '') ? strtolower($sizeLabel) : '';
+    $key = $productId . ':' . $groupSize . ':' . $groupLabel;
 
     if (!isset($wanted[$key])) {
 
@@ -212,20 +214,6 @@ if (count($productsMap) !== count($productIds)) {
 
 
 
-// Ensure none of the ordered products are out of stock
-
-foreach ($productRows as $pr) {
-
-    if (evaluate_product_stock_state($pr, $pdo) === 'out') {
-
-        fail(422, "Cannot place order: \"{$pr['name']}\" is out of stock.");
-
-    }
-
-}
-
-
-
 // Fetch any size-specific prices defined in product_size_prices
 
 $spStmt = $pdo->prepare("SELECT product_id, size_code, size_label, size_oz, price FROM product_size_prices WHERE product_id IN ($marks)");
@@ -234,15 +222,42 @@ $spStmt->execute($productIds);
 
 $sizePrices = $spStmt->fetchAll();
 
-$sizePriceMap = []; // [product_id][size_code] => price and [product_id][size_code|size_label] => price
+$sizePriceMap = []; // [product_id][size_code] => row and [product_id][size_code|size_label] => row
+$prodSizesList = []; // [product_id] => [['code'=>..., 'label'=>..., 'oz'=>..., 'price'=>...], ...]
 
 foreach ($sizePrices as $sp) {
 
     $pId = (int) $sp['product_id'];
+    $rowInfo = [
+        'code'  => (string)$sp['size_code'],
+        'label' => (string)($sp['size_label'] ?? ''),
+        'oz'    => (int)$sp['size_oz'],
+        'price' => (float)$sp['price'],
+    ];
+    $prodSizesList[$pId][] = $rowInfo;
 
-    $sizePriceMap[$pId][$sp['size_code']] = (float) $sp['price'];
+    $sizePriceMap[$pId][strtolower($sp['size_code'])] = $rowInfo;
 
-    $sizePriceMap[$pId][$sp['size_code'] . '|' . ($sp['size_label'] ?? '')] = (float) $sp['price'];
+    $sizePriceMap[$pId][strtolower($sp['size_code']) . '|' . strtolower((string)($sp['size_label'] ?? ''))] = $rowInfo;
+
+    if (!empty($sp['size_label'])) {
+        $sizePriceMap[$pId]['lbl|' . strtolower((string)$sp['size_label'])] = $rowInfo;
+    }
+
+}
+
+// Ensure none of the ordered products are completely out of stock across their configured sizes
+
+foreach ($productRows as $pr) {
+
+    $prId = (int) $pr['product_id'];
+    $pr['sizes'] = $prodSizesList[$prId] ?? [];
+
+    if (evaluate_product_stock_state($pr, $pdo) === 'out') {
+
+        fail(422, "Cannot place order: \"{$pr['name']}\" is out of stock.");
+
+    }
 
 }
 
@@ -279,18 +294,37 @@ foreach ($wanted as $item) {
     $hasSizes = !empty($prod['has_sizes']);
 
     if ($hasSizes) {
-        $spKeyWithLabel = ($sCode ?? '') . '|' . ($sLabel ?? '');
-        if ($sCode && isset($sizePriceMap[$pId][$spKeyWithLabel])) {
-            $unitPrice = $sizePriceMap[$pId][$spKeyWithLabel];
-        } elseif ($sCode && isset($sizePriceMap[$pId][$sCode])) {
-            $unitPrice = $sizePriceMap[$pId][$sCode];
+        $lcCode = strtolower((string)($sCode ?? ''));
+        $lcLabel = strtolower((string)($sLabel ?? ''));
+        $isHotReq = str_contains($lcLabel, 'hot') || str_contains($lcCode, 'hot');
+        $matchedRow = null;
+
+        if ($lcCode !== '' && isset($sizePriceMap[$pId][$lcCode . '|' . $lcLabel])) {
+            $matchedRow = $sizePriceMap[$pId][$lcCode . '|' . $lcLabel];
+        } elseif ($lcLabel !== '' && isset($sizePriceMap[$pId]['lbl|' . $lcLabel])) {
+            $matchedRow = $sizePriceMap[$pId]['lbl|' . $lcLabel];
+        } elseif ($isHotReq && $sOz && isset($sizePriceMap[$pId][$sOz . 'oz_hot'])) {
+            $matchedRow = $sizePriceMap[$pId][$sOz . 'oz_hot'];
+        } elseif ($lcCode !== '' && isset($sizePriceMap[$pId][$lcCode])) {
+            $matchedRow = $sizePriceMap[$pId][$lcCode];
         } elseif ($sOz && isset($sizePriceMap[$pId][$sOz . 'oz'])) {
-            $unitPrice = $sizePriceMap[$pId][$sOz . 'oz'];
-        } elseif (($sCode === '12oz' || $sOz === 12) && !empty($prod['price_12oz'])) {
+            $matchedRow = $sizePriceMap[$pId][$sOz . 'oz'];
+        }
+
+        if ($matchedRow !== null) {
+            $unitPrice = $matchedRow['price'];
+            $sCode = $matchedRow['code'];
+            if ($sLabel === null || $sLabel === '') {
+                $sLabel = $matchedRow['label'];
+            }
+            if ($sOz === null) {
+                $sOz = $matchedRow['oz'];
+            }
+        } elseif (($lcCode === '12oz' || $sOz === 12) && isset($prod['price_12oz']) && $prod['price_12oz'] !== null) {
             $unitPrice = (float) $prod['price_12oz'];
-        } elseif (($sCode === '16oz' || $sOz === 16) && !empty($prod['price_16oz'])) {
+        } elseif (($lcCode === '16oz' || $sOz === 16) && isset($prod['price_16oz']) && $prod['price_16oz'] !== null) {
             $unitPrice = (float) $prod['price_16oz'];
-        } elseif (($sCode === '22oz' || $sOz === 22) && !empty($prod['price_22oz'])) {
+        } elseif (($lcCode === '22oz' || $sOz === 22) && isset($prod['price_22oz']) && $prod['price_22oz'] !== null) {
             $unitPrice = (float) $prod['price_22oz'];
         }
 
@@ -641,6 +675,35 @@ try {
 
         $pdo->rollBack();
 
+    }
+
+    // Handle concurrent duplicate idempotency key gracefully instead of returning HTTP 500
+    if ($e instanceof PDOException && (int) ($e->errorInfo[1] ?? 0) === 1062 && $idempotencyKey !== null && $idempotencyKey !== '') {
+        $replayStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, `timestamp` FROM transactions WHERE idempotency_key = ? LIMIT 1");
+        $replayStmt->execute([$idempotencyKey]);
+        $replayTx = $replayStmt->fetch(PDO::FETCH_ASSOC);
+        if ($replayTx) {
+            $txItemsStmt = $pdo->prepare("SELECT product_id, product_name, quantity, unit_price, size_code, size_label, size_oz FROM transaction_items WHERE transaction_id = ?");
+            $txItemsStmt->execute([(int)$replayTx['transaction_id']]);
+            $txLines = $txItemsStmt->fetchAll(PDO::FETCH_ASSOC);
+            send_json([
+                'success'           => true,
+                'transaction_id'    => (int) $replayTx['transaction_id'],
+                'total'             => number_format((float) $replayTx['total_amount'], 2, '.', ''),
+                'amount_paid'       => number_format((float) $replayTx['amount_paid'], 2, '.', ''),
+                'change_due'        => number_format((float) $replayTx['change_due'], 2, '.', ''),
+                'subtotal'          => number_format((float) $replayTx['subtotal'], 2, '.', ''),
+                'tax'               => number_format((float) $replayTx['tax'], 2, '.', ''),
+                'discount'          => number_format((float) $replayTx['discount'], 2, '.', ''),
+                'discount_type'     => $replayTx['discount_type'],
+                'status'            => $replayTx['status'],
+                'payment_method'    => $replayTx['payment_method'],
+                'reference_number'  => $replayTx['reference_number'],
+                'lines'             => $txLines,
+                'idempotent_replay' => true,
+                'message'           => 'Order Sent to Queue (Idempotent Replay)'
+            ]);
+        }
     }
 
     throw $e;

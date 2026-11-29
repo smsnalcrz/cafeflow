@@ -54,11 +54,16 @@ window.CafeFlow = window.CafeFlow || {};
       if (document.visibilityState === 'visible' && currentUser && currentUser.user_id && currentUser.csrf_token) {
         fetch('api/heartbeat.php', {
           method: 'POST',
+          cache: 'no-store',
           headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': currentUser.csrf_token
           },
           body: JSON.stringify({ csrf_token: currentUser.csrf_token })
+        }).then(res => {
+          if (res.status === 401) {
+            window.location.href = 'login.php?timeout=1';
+          }
         }).catch(() => {});
       }
     };
@@ -128,7 +133,7 @@ window.CafeFlow = window.CafeFlow || {};
 
       const urlParams = new URLSearchParams(window.location.search);
       const reqView = urlParams.get('view');
-      if (reqView && ['pos', 'products', 'inventory', 'report'].includes(reqView)) {
+      if (reqView && ['pos', 'products', 'inventory', 'report', 'waste'].includes(reqView)) {
         showView(reqView);
       }
     }

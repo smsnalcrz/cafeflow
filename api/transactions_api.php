@@ -230,11 +230,33 @@ $startDateStr = '';
 $endDateStr   = '';
 $periodLabel  = '';
 
+$strictDate = static function (mixed $val, DateTimeZone $tz): ?DateTimeImmutable {
+    if (!is_string($val) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $val, $m)) {
+        return null;
+    }
+    $y = (int)$m[1]; $mo = (int)$m[2]; $d = (int)$m[3];
+    if ($y < 2000 || $y > 2100 || !checkdate($mo, $d, $y)) {
+        return null;
+    }
+    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $val, $tz);
+    return ($dt && $dt->format('Y-m-d') === $val) ? $dt : null;
+};
+
 if ($allParam) {
     $where = 'WHERE 1=1' . $mockFilterSql;
     $periodLabel = 'All Available Transactions';
-} elseif ($rangeParam === 'year' || ($yearParam && preg_match('/^\d{4}$/', (string)$yearParam) && !$monthParam && !$dateParam)) {
-    $rawYear = (int) ($yearParam ?? (new DateTimeImmutable('now', $tz))->format('Y'));
+} elseif ($rangeParam === 'year' || ($yearParam !== null && $yearParam !== '' && !$monthParam && !$dateParam)) {
+    if ($yearParam !== null && $yearParam !== '') {
+        if (!is_string($yearParam) || !preg_match('/^\d{4}$/', $yearParam)) {
+            fail(400, 'Invalid year. Must be a 4-digit year between 2000 and 2100.');
+        }
+        $rawYear = (int)$yearParam;
+    } else {
+        $rawYear = (int)(new DateTimeImmutable('now', $tz))->format('Y');
+    }
+    if ($rawYear < 2000 || $rawYear > 2100) {
+        fail(400, 'Invalid year. Must be between 2000 and 2100.');
+    }
     $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-01-01', $rawYear), $tz);
     $dtEnd   = $dtStart->modify('+1 year');
     $lastDay = $dtEnd->modify('-1 day');
@@ -244,22 +266,34 @@ if ($allParam) {
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
     $periodLabel  = sprintf('Year %04d', $rawYear);
-} elseif ($startParam && $endParam && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startParam) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endParam)) {
+} elseif ($startParam && $endParam) {
+    $dtStart = $strictDate($startParam, $tz);
+    $dtEndIn = $strictDate($endParam, $tz);
+    if (!$dtStart || !$dtEndIn || $dtStart > $dtEndIn) {
+        fail(400, 'Invalid start/end date range.');
+    }
     $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
-    $params[':start'] = $startParam . ' 00:00:00';
-    $params[':end']   = (new DateTimeImmutable($endParam, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
-    $startDateStr = $startParam;
-    $endDateStr   = $endParam;
-    $periodLabel  = ($startParam === $endParam) ? $startParam : "$startParam to $endParam";
-} elseif ($dateParam && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateParam)) {
+    $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
+    $params[':end']   = $dtEndIn->modify('+1 day')->format('Y-m-d 00:00:00');
+    $startDateStr = $dtStart->format('Y-m-d');
+    $endDateStr   = $dtEndIn->format('Y-m-d');
+    $periodLabel  = ($startDateStr === $endDateStr) ? $startDateStr : "$startDateStr to $endDateStr";
+} elseif ($dateParam !== null && $dateParam !== '') {
+    $dtSingle = $strictDate($dateParam, $tz);
+    if (!$dtSingle) {
+        fail(400, 'Invalid date parameter. Use YYYY-MM-DD.');
+    }
     $where = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
-    $params[':start'] = $dateParam . ' 00:00:00';
-    $params[':end']   = (new DateTimeImmutable($dateParam, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
-    $startDateStr = $dateParam;
-    $endDateStr   = $dateParam;
-    $periodLabel  = $dateParam;
-} elseif ($monthParam && preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
-    $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', $monthParam . '-01', $tz);
+    $params[':start'] = $dtSingle->format('Y-m-d 00:00:00');
+    $params[':end']   = $dtSingle->modify('+1 day')->format('Y-m-d 00:00:00');
+    $startDateStr = $dtSingle->format('Y-m-d');
+    $endDateStr   = $startDateStr;
+    $periodLabel  = $startDateStr;
+} elseif ($monthParam !== null && $monthParam !== '') {
+    if (!is_string($monthParam) || !preg_match('/^(\d{4})-(\d{2})$/', $monthParam, $mm) || (int)$mm[1] < 2000 || (int)$mm[1] > 2100 || (int)$mm[2] < 1 || (int)$mm[2] > 12) {
+        fail(400, 'Invalid month parameter. Use YYYY-MM.');
+    }
+    $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-%02d-01', (int)$mm[1], (int)$mm[2]), $tz);
     $dtEnd   = $dtStart->modify('+1 month');
     $lastDay = $dtEnd->modify('-1 day');
     $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
@@ -269,9 +303,10 @@ if ($allParam) {
     $endDateStr   = $lastDay->format('Y-m-d');
     $periodLabel  = $dtStart->format('F Y');
 } elseif ($rangeParam === '7days' || $rangeParam === 'week') {
-    $dtStart = ($startParam && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startParam))
-        ? new DateTimeImmutable($startParam, $tz)
-        : (new DateTimeImmutable('today', $tz))->modify('-6 days');
+    $dtStart = $startParam ? $strictDate($startParam, $tz) : (new DateTimeImmutable('today', $tz))->modify('-6 days');
+    if ($startParam && !$dtStart) {
+        fail(400, 'Invalid start date parameter. Use YYYY-MM-DD.');
+    }
     $dtEnd   = $dtStart->modify('+7 days');
     $lastDay = $dtStart->modify('+6 days');
     $where   = 'WHERE `timestamp` >= :start AND `timestamp` < :end' . $mockFilterSql;
@@ -432,7 +467,9 @@ foreach ($txRows as $tx) {
 
     $total = (float) $tx['total_amount'];
 
-    $totalDaySales += $total;
+    if (($tx['status'] ?? '') === 'Completed') {
+        $totalDaySales += $total;
+    }
 
 
 

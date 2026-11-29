@@ -82,15 +82,15 @@ window.CafeFlow = window.CafeFlow || {};
     if (!mobBar) return;
     const lines = Array.from(state.cart.values());
     const count = lines.reduce((sum, l) => sum + l.qty, 0);
-    const cents = lines.reduce((sum, l) => sum + lineCents(l), 0);
 
     if (count > 0 && state.currentView === 'pos') {
+      const calc = getCartCalculations();
       mobBar.hidden = false;
       document.body.classList.add('has-mob-dock');
       const badge = $('#mobOrderBadge');
       if (badge) badge.textContent = String(count);
       const mobTotal = $('#mobOrderTotal');
-      if (mobTotal) mobTotal.textContent = money(cents / 100);
+      if (mobTotal) mobTotal.textContent = money(calc.payable);
     } else {
       mobBar.hidden = true;
       document.body.classList.remove('has-mob-dock');
@@ -186,7 +186,8 @@ window.CafeFlow = window.CafeFlow || {};
       tax = 0.00;
       payable = Math.round((gross - discount) * 100) / 100;
     } else if (discType === 'custom_percent') {
-      const rate = parseFloat($('#cartDiscountRate')?.value) || 0;
+      const rawRate = parseFloat($('#cartDiscountRate')?.value) || 0;
+      const rate = Math.max(0, Math.min(50, rawRate));
       discount = Math.round((gross * (rate / 100)) * 100) / 100;
       tax = 0.00;
       payable = Math.max(0, Math.round((gross - discount) * 100) / 100);
@@ -319,6 +320,12 @@ window.CafeFlow = window.CafeFlow || {};
 
     state.submitting = true;
     renderCart();
+    const cashConfirmBtn = $('#confirmCashPayBtn');
+    const gcashConfirmBtn = $('#confirmGcashBtn');
+    const cashOrigText = cashConfirmBtn ? cashConfirmBtn.textContent : '';
+    const gcashOrigText = gcashConfirmBtn ? gcashConfirmBtn.textContent : '';
+    if (cashConfirmBtn) { cashConfirmBtn.disabled = true; cashConfirmBtn.textContent = 'Processing…'; }
+    if (gcashConfirmBtn) { gcashConfirmBtn.disabled = true; gcashConfirmBtn.textContent = 'Processing…'; }
 
     try {
       const items = Array.from(state.cart.values()).map(l => ({
@@ -343,6 +350,7 @@ window.CafeFlow = window.CafeFlow || {};
       const res = await api('checkout.php', payload);
       state.cart.clear();
       closePayModal();
+      closeGcashModal();
 
       const subMsg = `#${res.transaction_id} · ${money(res.total)} · ${method}` +
         (res.change_due && parseFloat(res.change_due) > 0 ? ` · Change: ${money(res.change_due)}` : '');
@@ -359,6 +367,8 @@ window.CafeFlow = window.CafeFlow || {};
       toast(e.message, 'error', 4500);
     } finally {
       state.submitting = false;
+      if (cashConfirmBtn) { cashConfirmBtn.disabled = false; cashConfirmBtn.textContent = cashOrigText || 'Confirm Cash & Print Order'; }
+      if (gcashConfirmBtn) { gcashConfirmBtn.disabled = false; gcashConfirmBtn.textContent = gcashOrigText || 'Confirm GCash & Submit Order'; }
       renderCart();
     }
   }
@@ -433,7 +443,6 @@ window.CafeFlow = window.CafeFlow || {};
           refInp?.focus();
           return;
         }
-        closeGcashModal();
         const calc = getCartCalculations();
         checkout('GCash', calc.payable, { reference_number: ref });
       });

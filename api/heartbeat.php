@@ -9,6 +9,7 @@ require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
 
 header('Content-Type: application/json; charset=utf-8');
+require_method('POST');
 
 $user = current_user();
 if (!$user) {
@@ -24,9 +25,9 @@ if (!$user) {
 $rawInput = file_get_contents('php://input');
 $data = json_decode($rawInput, true) ?: [];
 
-// Verify CSRF if provided in body or header
+// Enforce CSRF token on session heartbeat mutations
 $token = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
-if ($token !== null && !validate_csrf_token($token)) {
+if (!validate_csrf_token($token)) {
     http_response_code(403);
     echo json_encode([
         'success' => false,
@@ -75,7 +76,7 @@ try {
 
     echo json_encode([
         'success'        => true,
-        'session_id'     => $sessId,
+        'session_id'     => audit_public_session_id($sessId),
         'active_seconds' => (int)($sessInfo['duration_seconds'] ?? 0),
         'server_time'    => date('Y-m-d H:i:s')
     ]);

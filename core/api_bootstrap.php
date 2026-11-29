@@ -38,7 +38,9 @@ if (!function_exists('api_endpoint')) {
 
         $needsCsrf = $options['csrf'] ?? in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
         if ($needsCsrf) {
-            verify_csrf_request();
+            if (!validate_csrf_token()) {
+                fail(403, 'CSRF security token invalid or missing.');
+            }
         }
 
         $handler(db(), $user);

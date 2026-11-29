@@ -163,9 +163,13 @@
   background: var(--parchment-mid);
   border: 1.5px solid var(--line);
   flex-shrink: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   margin: 0;
   box-sizing: border-box;
 }
+.seg::-webkit-scrollbar { display: none; }
 .seg button {
   display: inline-flex;
   align-items: center;

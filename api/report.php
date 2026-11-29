@@ -25,13 +25,22 @@ require_method('GET');
 $tz = new DateTimeZone('Asia/Manila');
 $now = new DateTimeImmutable('now', $tz);
 
-$rangeParam = $_GET['range'] ?? null;
-$dateParam  = $_GET['date']  ?? null;
-$monthParam = $_GET['month'] ?? null;
-$yearParam  = $_GET['year']  ?? null;
-$startParam = $_GET['start'] ?? null;
-$endParam   = $_GET['end']   ?? null;
-$format     = $_GET['format'] ?? 'json';
+if (isset($_GET['month']) && !is_string($_GET['month'])) {
+    fail(400, 'Invalid month parameter.');
+}
+if (isset($_GET['date']) && !is_string($_GET['date'])) {
+    fail(400, 'Invalid date parameter.');
+}
+if (isset($_GET['year']) && !is_string($_GET['year'])) {
+    fail(400, 'Invalid year parameter.');
+}
+$rangeParam = is_string($_GET['range'] ?? null) ? trim($_GET['range']) : null;
+$dateParam  = is_string($_GET['date'] ?? null)  ? trim($_GET['date'])  : null;
+$monthParam = is_string($_GET['month'] ?? null) ? trim($_GET['month']) : null;
+$yearParam  = is_string($_GET['year'] ?? null)  ? trim($_GET['year'])  : null;
+$startParam = is_string($_GET['start'] ?? null) ? trim($_GET['start']) : null;
+$endParam   = is_string($_GET['end'] ?? null)   ? trim($_GET['end'])   : null;
+$format     = is_string($_GET['format'] ?? null)? trim($_GET['format']): 'json';
 
 // Helper: strictly parse YYYY-MM-DD
 $parseDate = static function (?string $str, DateTimeZone $tz): ?DateTimeImmutable {
