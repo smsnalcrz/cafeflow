@@ -117,10 +117,10 @@ window.CafeFlow = window.CafeFlow || {};
 
     // 4. Role-based startup
     if (currentUser.role === 'manager') {
-      loadManagerDashboard();
       const urlParams = new URLSearchParams(window.location.search);
       const reqView = urlParams.get('view');
       if (reqView === 'inventory' || reqView === 'report' || reqView === 'accounts' || reqView === 'predictive' || reqView === 'waste' || reqView === 'audit') {
+        loadManagerDashboard();
         showView(reqView);
       } else {
         showView('dashboard');

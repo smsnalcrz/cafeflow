@@ -365,12 +365,16 @@
   color: var(--caramel);
   transition: all var(--dur-fast) var(--ease);
 }
-.item:hover .item-cart-pill {
+.item:hover .item-cart-pill:not(.has-items) {
   background: var(--surface-raised);
   box-shadow: 0 4px 12px rgba(192, 124, 46, 0.25);
   transform: scale(1.05);
 }
-.item-cart-pill.has-items {
+.item-cart-pill.has-items,
+.item:hover .item-cart-pill.has-items,
+.item.in-cart-item .item-cart-pill.has-items,
+[data-theme="dark"] .item-cart-pill.has-items,
+[data-theme="dark"] .item:hover .item-cart-pill.has-items {
   background: var(--caramel);
   color: #ffffff;
   border-color: var(--caramel);

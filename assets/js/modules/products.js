@@ -182,17 +182,23 @@ window.CafeFlow = window.CafeFlow || {};
 
 
 
-      const priceCell = p.has_sizes
-
-        ? h('div', { class: 'price-size-group' },
-
-            h('span', { class: 'size-tag' }, document.createTextNode('16oz: '), h('b', { text: money(p.price_16oz) })),
-
-            h('span', { class: 'size-tag' }, document.createTextNode('22oz: '), h('b', { text: money(p.price_22oz) }))
-
-          )
-
-        : money(p.price);
+      let priceCell;
+      if (p.has_sizes) {
+        const sizeEntries = (Array.isArray(p.sizes) && p.sizes.length > 0)
+          ? p.sizes.map(s => ({ label: s.oz ? `${s.oz}oz` : (s.label || s.code), price: s.price }))
+          : [
+              p.price_12oz !== null && p.price_12oz !== undefined && Number(p.price_12oz) > 0 ? { label: '12oz', price: p.price_12oz } : null,
+              p.price_16oz !== null && p.price_16oz !== undefined && Number(p.price_16oz) > 0 ? { label: '16oz', price: p.price_16oz } : null,
+              p.price_22oz !== null && p.price_22oz !== undefined && Number(p.price_22oz) > 0 ? { label: '22oz', price: p.price_22oz } : null,
+            ].filter(Boolean);
+        priceCell = sizeEntries.length > 0
+          ? h('div', { class: 'price-size-group' },
+              ...sizeEntries.map(se => h('span', { class: 'size-tag' }, document.createTextNode(`${se.label}: `), h('b', { text: money(se.price) })))
+            )
+          : money(p.price);
+      } else {
+        priceCell = money(p.price);
+      }
 
 
 

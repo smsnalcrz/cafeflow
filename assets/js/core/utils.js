@@ -17,7 +17,11 @@ window.CafeFlow = window.CafeFlow || {};
   /* ------------------------------------------------------------------ *
    *  String & Currency Formatters / Sanitizers
    * ------------------------------------------------------------------ */
-  const money = n => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = n => {
+    const v = Number(n || 0);
+    const abs = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (v < 0 ? '-₱' : '₱') + abs;
+  };
 
   const qtyFmt = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 

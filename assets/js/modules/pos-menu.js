@@ -8,7 +8,7 @@
 window.CafeFlow = window.CafeFlow || {};
 
 (() => {
-  const { $, $$, money, h, toast, emptyState } = window.CafeFlow.utils;
+  const { $, $$, money, escapeHtml, h, toast, emptyState } = window.CafeFlow.utils;
   const api = window.CafeFlow.api;
   const { SVG_ICONS, getCategorySvg } = window.CafeFlow.icons;
   const state = window.CafeFlow.state;

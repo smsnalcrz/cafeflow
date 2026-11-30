@@ -285,6 +285,21 @@
     padding: 10px;
     border-radius: 14px;
   }
+  .item-header-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .item-name {
+    font-size: 13.5px;
+    width: 100%;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+  .item-price {
+    font-size: 13px;
+    white-space: normal;
+  }
   .item-img-wrap {
     aspect-ratio: 16 / 11;
     margin-bottom: 8px;
@@ -293,9 +308,6 @@
     width: 42px;
     height: 42px;
     font-size: 22px;
-  }
-  .item-name {
-    font-size: 13.5px;
   }
   .mobile-order-bar:not([hidden]) {
     left: 8px;

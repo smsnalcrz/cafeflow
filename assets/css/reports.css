@@ -2748,7 +2748,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 .sales-kpi-title {
   font-size: 11px;
@@ -2756,8 +2757,13 @@
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--muted);
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .sales-kpi-badge {
+  position: static;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 10px;
   font-weight: 800;
   text-transform: uppercase;
@@ -2765,6 +2771,9 @@
   border-radius: 999px;
   background: var(--parchment-mid);
   color: var(--muted);
+}
+.sales-kpi-badge.ticket::before {
+  content: none;
 }
 .sales-kpi-badge.revenue {
   background: var(--caramel-soft);

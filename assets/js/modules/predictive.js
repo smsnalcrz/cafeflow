@@ -310,7 +310,7 @@ window.CafeFlow = window.CafeFlow || {};
       ),
       h('div', { class: 'pred-kpi-card' },
         h('span', { class: 'kpi-label', text: 'Forecasting Horizon' }),
-        h('span', { class: 'kpi-val', text: period.days_count ? `${period.days_count} Days` : '1 Day' }),
+        h('span', { class: 'kpi-val', text: (() => { const dCnt = Number(period.days_count || 1); return `${dCnt} ${dCnt === 1 ? 'Day' : 'Days'}`; })() }),
         h('span', { class: 'kpi-sub', text: period.label || 'Selected forecasting period' })
       )
     );

@@ -378,6 +378,16 @@ window.CafeFlow = window.CafeFlow || {};
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
         state.cart.clear();
+        const discEl = $('#cartDiscountType');
+        if (discEl) discEl.value = 'none';
+        const sWrap = $('#seniorIdWrap') || $('#cartSeniorIdRow');
+        const cWrap = $('#customPercentWrap') || $('#cartCustomRateRow');
+        if (sWrap) sWrap.hidden = true;
+        if (cWrap) cWrap.hidden = true;
+        const seniorNo = $('#cartSeniorIdNo');
+        if (seniorNo) seniorNo.value = '';
+        const customRate = $('#cartDiscountRate');
+        if (customRate) customRate.value = '10';
         renderCart();
       });
     }
