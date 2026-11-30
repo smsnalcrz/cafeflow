@@ -173,16 +173,17 @@ if ($action === 'setup_confirm') {
     $recovery = totp_generate_recovery_codes(8);
     $hashesJson = json_encode($recovery['hashes']);
 
-    $upStmt = $pdo->prepare('
+    $nowExpr = db_now_expr($pdo);
+    $upStmt = $pdo->prepare("
         UPDATE users
            SET two_factor_secret = ?,
                two_factor_enabled = 1,
-               two_factor_confirmed_at = NOW(),
+               two_factor_confirmed_at = {$nowExpr},
                two_factor_recovery_codes = ?,
                two_factor_last_used_step = ?,
                two_factor_reenroll_required = 0
          WHERE user_id = ?
-    ');
+    ");
     $upStmt->execute([$encryptedSecret, $hashesJson, $matchedStep, $activeUserId]);
 
     log_security_audit($pdo, $activeUserId, $activeUserId, '2fa_enabled', [

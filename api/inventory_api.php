@@ -278,7 +278,7 @@ switch ($action) {
 
     case 'toggle_active':
         $id = item_id_or_fail($d, $pdo);
-        $pdo->prepare('UPDATE inventory SET is_active = NOT is_active WHERE item_id = ?')->execute([$id]);
+        $pdo->prepare('UPDATE inventory SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE item_id = ?')->execute([$id]);
         $stAct = $pdo->prepare('SELECT is_active FROM inventory WHERE item_id = ?');
         $stAct->execute([$id]);
         $newActive = (int) $stAct->fetchColumn();

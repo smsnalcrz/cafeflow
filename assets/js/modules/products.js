@@ -1460,9 +1460,11 @@ window.CafeFlow = window.CafeFlow || {};
     const fileInput = $('#pImageInput');
 
     if (fileInput.files && fileInput.files[0]) {
-
-      formData.append('image', fileInput.files[0]);
-
+      const f = fileInput.files[0];
+      if (f.size > 4 * 1024 * 1024) {
+        return showErr('Product image must be 4MB or less.');
+      }
+      formData.append('image', f);
     }
 
     if (removeCurrentImage) {
@@ -1580,17 +1582,30 @@ window.CafeFlow = window.CafeFlow || {};
     if (pImgInp) {
       pImgInp.addEventListener('change', e => {
         const file = e.target.files && e.target.files[0];
-        if (file) {
-          removeCurrentImage = false;
-          const reader = new FileReader();
-          reader.onload = ev => {
-            const prevImg = $('#imagePreviewImg');
-            if (prevImg) prevImg.src = ev.target.result;
-            const prevBox = $('#imagePreviewBox');
-            if (prevBox) prevBox.hidden = false;
-          };
-          reader.readAsDataURL(file);
+        if (!file) return;
+        const maxBytes = 4 * 1024 * 1024;
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!allowedTypes.includes((file.type || '').toLowerCase())) {
+          toast('Invalid image format. Allowed: JPG, PNG, WebP.', 'warn');
+          pImgInp.value = '';
+          return;
         }
+        if (file.size > maxBytes) {
+          toast('Image file size must be 4MB or less.', 'warn');
+          pImgInp.value = '';
+          const prevBox = $('#imagePreviewBox');
+          if (prevBox && !currentProductSheet.product?.image_url) prevBox.hidden = true;
+          return;
+        }
+        removeCurrentImage = false;
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const prevImg = $('#imagePreviewImg');
+          if (prevImg) prevImg.src = ev.target.result;
+          const prevBox = $('#imagePreviewBox');
+          if (prevBox) prevBox.hidden = false;
+        };
+        reader.readAsDataURL(file);
       });
     }
 

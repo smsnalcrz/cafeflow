@@ -17,7 +17,7 @@ $pdo = db();
 const UPLOADS_DIR = __DIR__ . '/../uploads/products/';
 const ALLOWED_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
 const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4MB (safely within Vercel 4.5MB serverless body limit)
 
 // -----------------------------------------------------------------------------
 // GET: Fetch products list
@@ -223,7 +223,7 @@ function handle_image_upload(?array $file): ?string
         fail(400, 'Image upload failed. Error code: ' . $file['error']);
     }
     if ((int)($file['size'] ?? 0) > MAX_IMAGE_BYTES) {
-        fail(400, 'Image file size must be 5MB or less.');
+        fail(400, 'Image file size must be 4MB or less.');
     }
     $tmpPath = (string)($file['tmp_name'] ?? '');
     if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {

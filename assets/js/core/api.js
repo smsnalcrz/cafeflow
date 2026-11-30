@@ -36,7 +36,7 @@ window.CafeFlow = window.CafeFlow || {};
     try {
       res = await fetch(finalUrl, init);
     } catch (_) {
-      throw new Error('Cannot reach the server. Is XAMPP running?');
+      throw new Error('Cannot reach the server. Please check your network connection.');
     }
 
     if (res.status === 401) {
@@ -52,7 +52,10 @@ window.CafeFlow = window.CafeFlow || {};
     }
 
     if (!res.ok || !data || data.success !== true) {
-      throw new Error((data && data.error) || 'Something went wrong. Please try again.');
+      const fallbackMsg = res.status === 413
+        ? 'Upload payload is too large (max 4MB). Please choose a smaller image.'
+        : 'Something went wrong. Please try again.';
+      throw new Error((data && data.error) || fallbackMsg);
     }
     return data;
   }

@@ -44,6 +44,7 @@ final class XlsxWorkbookBuilder
     public const STYLE_CENTER      = 20;
     public const STYLE_ZEBRA_CTR   = 21;
     public const STYLE_BOLD        = 22;
+    public const STYLE_TOTAL_PCT   = 23;
 
     /**
      * Appends a new worksheet and returns its 0-based index.
@@ -274,7 +275,7 @@ final class XlsxWorkbookBuilder
     </border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="23">
+  <cellXfs count="24">
     <!-- 0: Body left -->
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="left"/></xf>
     <!-- 1: Title -->
@@ -321,6 +322,8 @@ final class XlsxWorkbookBuilder
     <xf numFmtId="0" fontId="0" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="center"/></xf>
     <!-- 22: Bold label -->
     <xf numFmtId="0" fontId="4" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="left"/></xf>
+    <!-- 23: Total Percent -->
+    <xf numFmtId="167" fontId="4" fillId="5" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="right"/></xf>
   </cellXfs>
 </styleSheet>
 XML;
@@ -652,7 +655,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
     }
     $wb->addRow($s3, $r, ['', 'TOTAL MENU SALES', '', '', $totU, '', round($totPR, 2), $totPR > 0 ? 1.0 : 0.0], [
         XlsxWorkbookBuilder::STYLE_TOTAL, XlsxWorkbookBuilder::STYLE_TOTAL, XlsxWorkbookBuilder::STYLE_TOTAL, XlsxWorkbookBuilder::STYLE_TOTAL,
-        XlsxWorkbookBuilder::STYLE_TOTAL_INT, XlsxWorkbookBuilder::STYLE_TOTAL, XlsxWorkbookBuilder::STYLE_TOTAL_CURR, XlsxWorkbookBuilder::STYLE_TOTAL
+        XlsxWorkbookBuilder::STYLE_TOTAL_INT, XlsxWorkbookBuilder::STYLE_TOTAL, XlsxWorkbookBuilder::STYLE_TOTAL_CURR, XlsxWorkbookBuilder::STYLE_TOTAL_PCT
     ]);
     if ($r > 5) $wb->setAutoFilter($s3, 'A4:H' . ($r - 1));
     $wb->setColWidths($s3, [1 => 8, 2 => 32, 3 => 22, 4 => 12, 5 => 14, 6 => 18, 7 => 18, 8 => 16]);

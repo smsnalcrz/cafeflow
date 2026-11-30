@@ -689,7 +689,8 @@ if ($action === 'forgot_password_complete') {
 
     // Update password hash ONLY and revoke existing sessions/remembered tokens
     $passHash = password_hash($newPassword, PASSWORD_DEFAULT);
-    $upStmt = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE user_id = ?');
+    $nowExpr = db_now_expr($pdo);
+    $upStmt = $pdo->prepare("UPDATE users SET password_hash = ?, updated_at = {$nowExpr} WHERE user_id = ?");
     $upStmt->execute([$passHash, $userId]);
     revoke_user_sessions_and_tokens($pdo, $userId, 'revoked');
 

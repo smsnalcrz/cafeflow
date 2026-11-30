@@ -102,6 +102,10 @@ if (!empty($_GET['legacy'])) {
         require_once __DIR__ . '/../core/predictive_csv_fallback.php';
         exit;
     }
+    if ($typeParam === 'inventory') {
+        require_once __DIR__ . '/../core/inventory_csv_fallback.php';
+        exit;
+    }
     require_once __DIR__ . '/../core/legacy_excel_fallback.php';
     exit;
 }
@@ -237,6 +241,10 @@ error_log("CafeFlow Excel Generator Execution Failure (code $returnCode): " . im
 if (!empty($_GET['legacy']) || $returnCode !== 0) {
     if ($typeParam === 'predictive') {
         require_once __DIR__ . '/../core/predictive_csv_fallback.php';
+        exit;
+    }
+    if ($typeParam === 'inventory') {
+        require_once __DIR__ . '/../core/inventory_csv_fallback.php';
         exit;
     }
     require_once __DIR__ . '/../core/legacy_excel_fallback.php';

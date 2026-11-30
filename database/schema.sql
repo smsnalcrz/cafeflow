@@ -690,7 +690,7 @@ CREATE TABLE IF NOT EXISTS `user_sessions` (
     `user_id` INT UNSIGNED NULL DEFAULT NULL,
     `ip_address` VARCHAR(45) NOT NULL,
     `user_agent` VARCHAR(255) NOT NULL,
-    `auth_method` ENUM('password', 'password_2fa', 'direct_2fa') NOT NULL DEFAULT 'password',
+    `auth_method` ENUM('password', 'password_2fa', 'direct_2fa', 'remember_me', 'password_remembered_device') NOT NULL DEFAULT 'password',
     `login_at` DATETIME(3) NOT NULL,
     `last_heartbeat_at` DATETIME(3) NOT NULL,
     `logout_at` DATETIME(3) NULL DEFAULT NULL,
@@ -724,4 +724,25 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
     INDEX `idx_audit_session` (`session_id`),
     CONSTRAINT `fk_audit_user` FOREIGN KEY (`user_id`) 
         REFERENCES `users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `user_remember_tokens` (
+    `token_id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `user_id` INT UNSIGNED NOT NULL,
+    `selector` CHAR(16) NOT NULL,
+    `hashed_validator` CHAR(64) NOT NULL,
+    `expires_at` DATETIME NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_remember_selector` (`selector`),
+    INDEX `idx_remember_user` (`user_id`),
+    INDEX `idx_remember_expires` (`expires_at`),
+    CONSTRAINT `fk_remember_user` FOREIGN KEY (`user_id`)
+        REFERENCES `users` (`user_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `php_sessions` (
+    `session_id` VARCHAR(128) NOT NULL PRIMARY KEY,
+    `payload` MEDIUMTEXT NOT NULL,
+    `expires_at` BIGINT NOT NULL,
+    INDEX `idx_php_sessions_expires` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

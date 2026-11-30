@@ -223,20 +223,27 @@ function current_user(bool $forceFresh = false): ?array
 
     try {
         $pdo = db();
-        $stmt = $pdo->prepare('
-            SELECT u.user_id, u.full_name, u.username, u.email, u.role, u.status, u.created_at, u.last_login,
-                   u.two_factor_reenroll_required
-              FROM users u
-             WHERE u.user_id = ?
-               AND (
-                   ? IS NULL
-                   OR NOT EXISTS (
+        $trackId = !empty($_SESSION['audit_tracking_id']) ? (string)$_SESSION['audit_tracking_id'] : null;
+        if ($trackId !== null) {
+            $stmt = $pdo->prepare('
+                SELECT u.user_id, u.full_name, u.username, u.email, u.role, u.status, u.created_at, u.last_login,
+                       u.two_factor_reenroll_required
+                  FROM users u
+                 WHERE u.user_id = ?
+                   AND NOT EXISTS (
                        SELECT 1 FROM user_sessions WHERE session_id = ? AND logout_at IS NOT NULL
                    )
-               )
-             LIMIT 1');
-        $trackId = !empty($_SESSION['audit_tracking_id']) ? (string)$_SESSION['audit_tracking_id'] : null;
-        $stmt->execute([$_SESSION['user_id'], $trackId, $trackId]);
+                 LIMIT 1');
+            $stmt->execute([$_SESSION['user_id'], $trackId]);
+        } else {
+            $stmt = $pdo->prepare('
+                SELECT u.user_id, u.full_name, u.username, u.email, u.role, u.status, u.created_at, u.last_login,
+                       u.two_factor_reenroll_required
+                  FROM users u
+                 WHERE u.user_id = ?
+                 LIMIT 1');
+            $stmt->execute([$_SESSION['user_id']]);
+        }
         $user = $stmt->fetch();
 
         // Inactive, pending, or forced-2FA-reenroll accounts cannot stay authenticated

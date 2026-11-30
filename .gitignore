@@ -23,3 +23,8 @@ exports/
 # Local reference materials & Cloudflare quick deploy tooling
 ref_materials/
 cloudflare_deploy/
+
+# Documentation & Manuscript
+documentation/
+MANUSCRIPT SAD.docx
+~$*.docx

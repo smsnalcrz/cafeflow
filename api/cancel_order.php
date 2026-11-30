@@ -91,15 +91,16 @@ try {
         // Atomically log raw ingredient and packaging waste to waste_log
         $wasteResult = record_order_waste($pdo, $transactionId, $userId, $reason, $items);
 
+        $nowExpr = db_now_expr($pdo);
         // Update transaction record with audit trail
-        $updateStmt = $pdo->prepare('
+        $updateStmt = $pdo->prepare("
             UPDATE transactions
                SET status = ?,
                    cancelled_by_user_id = ?,
-                   cancelled_at = NOW(),
+                   cancelled_at = {$nowExpr},
                    cancellation_reason = ?
              WHERE transaction_id = ?
-        ');
+        ");
         $updateStmt->execute([$newStatus, $userId, $reason, $transactionId]);
 
     } elseif ($currentStatus === 'Pending') {
@@ -135,16 +136,17 @@ try {
             // Atomically log raw ingredient and packaging waste to waste_log
             $wasteResult = record_order_waste($pdo, $transactionId, $userId, $reason, $items);
 
+            $nowExpr = db_now_expr($pdo);
             // Update transaction record and keep stock_deducted = 1 (stock remains consumed as waste)
-            $updateStmt = $pdo->prepare('
+            $updateStmt = $pdo->prepare("
                 UPDATE transactions
                    SET status = ?,
                        stock_deducted = 1,
                        cancelled_by_user_id = ?,
-                       cancelled_at = NOW(),
+                       cancelled_at = {$nowExpr},
                        cancellation_reason = ?
                  WHERE transaction_id = ?
-            ');
+            ");
             $updateStmt->execute([$newStatus, $userId, $reason, $transactionId]);
 
         } else {
@@ -179,16 +181,17 @@ try {
                 'total_income_loss_php'   => 0.00,
             ];
 
+            $nowExpr = db_now_expr($pdo);
             // Update transaction record and clear stock_deducted flag
-            $updateStmt = $pdo->prepare('
+            $updateStmt = $pdo->prepare("
                 UPDATE transactions
                    SET status = ?,
                        stock_deducted = 0,
                        cancelled_by_user_id = ?,
-                       cancelled_at = NOW(),
+                       cancelled_at = {$nowExpr},
                        cancellation_reason = ?
                  WHERE transaction_id = ?
-            ');
+            ");
             $updateStmt->execute([$newStatus, $userId, $reason, $transactionId]);
         }
 

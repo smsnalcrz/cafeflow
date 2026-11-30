@@ -493,6 +493,10 @@ set_exception_handler(function (Throwable $e): void {
         $message = $e->getMessage();
     } else {
         error_log('[CafeFlow] ' . $e);
+        if (PHP_SAPI === 'cli' && !isset($GLOBALS['MOCK_INPUT_JSON'])) {
+            fwrite(STDERR, '[CafeFlow Error] ' . $e->getMessage() . PHP_EOL);
+            exit(1);
+        }
         $status  = 500;
         $message = 'Server error. Please try again.';
     }

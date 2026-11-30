@@ -9,7 +9,7 @@
       'csrf_token' => $csrfToken
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
   </script>
-  <script src="assets/js/vendor/chart.umd.min.js"></script>
+  <script src="assets/js/vendor/chart.umd.min.js?v=<?= $ver('assets/js/vendor/chart.umd.min.js') ?>"></script>
   <script src="assets/js/core/config.js?v=<?= $ver('assets/js/core/config.js') ?>" defer></script>
   <script src="assets/js/core/utils.js?v=<?= $ver('assets/js/core/utils.js') ?>" defer></script>
   <script src="assets/js/core/theme.js?v=<?= $ver('assets/js/core/theme.js') ?>" defer></script>

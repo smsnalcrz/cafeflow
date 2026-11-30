@@ -131,7 +131,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
             </div>
             <div class="auth-input-box">
               <input type="password" id="loginPassword" class="auth-input has-toggle" placeholder="Enter your password" required autocomplete="current-password">
-              <button type="button" class="toggle-pass-btn" data-target="loginPassword" aria-label="Show password" title="Show password">👁️</button>
+              <button type="button" class="toggle-pass-btn" data-target="loginPassword" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
             </div>
           </div>
 
@@ -434,7 +434,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
                 <label for="resetNewPassword">New Password</label>
                 <div class="auth-input-box">
                   <input type="password" id="resetNewPassword" class="auth-input has-toggle" placeholder="At least 6 characters" required autocomplete="new-password">
-                  <button type="button" class="toggle-pass-btn" data-target="resetNewPassword" aria-label="Show password" title="Show password">👁️</button>
+                  <button type="button" class="toggle-pass-btn" data-target="resetNewPassword" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
                 </div>
               </div>
 
@@ -442,7 +442,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
                 <label for="resetConfirmPassword">Confirm New Password</label>
                 <div class="auth-input-box">
                   <input type="password" id="resetConfirmPassword" class="auth-input has-toggle" placeholder="Re-enter new password" required autocomplete="new-password">
-                  <button type="button" class="toggle-pass-btn" data-target="resetConfirmPassword" aria-label="Show password" title="Show password">👁️</button>
+                  <button type="button" class="toggle-pass-btn" data-target="resetConfirmPassword" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
                 </div>
               </div>
 

@@ -17,6 +17,8 @@ $suites = [
 ];
 
 $allPassed = true;
+$passedCount = 0;
+$failedCount = 0;
 echo "Running All 12 Test Suites..." . PHP_EOL;
 
 foreach ($suites as $suite) {
@@ -25,20 +27,30 @@ foreach ($suites as $suite) {
         echo "[-] Skipping missing $suite" . PHP_EOL;
         continue;
     }
-    $cmd = "php " . escapeshellarg($path);
+    $output = [];
+    $code = 0;
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($path) . ' 2>&1';
     exec($cmd, $output, $code);
-    if ($code === 0) {
+    $joined = implode(PHP_EOL, $output);
+    $hasFailureOutput = ($joined === '')
+        || (bool) preg_match('/(?:^|\R)\s*\[FAIL\]/m', $joined)
+        || (bool) preg_match('/\b(?:Fatal|Parse) error:|Uncaught\s+(?:[A-Za-z0-9_\\\\]*(?:Error|Exception|Throwable))|PDOException:|\[CafeFlow Error\]|\bFailed:\s*[1-9]\d*\b|\b[1-9]\d*\s+FAILED\b/', $joined);
+
+    if ($code === 0 && !$hasFailureOutput) {
         echo "[PASS] $suite" . PHP_EOL;
+        $passedCount++;
     } else {
-        echo "[FAIL] $suite (Exit code: $code)" . PHP_EOL;
+        $reason = $code !== 0 ? "Exit code: $code" : 'Failure marker detected in output';
+        echo "[FAIL] $suite ($reason)" . PHP_EOL;
         echo implode(PHP_EOL, array_slice($output, -10)) . PHP_EOL;
         $allPassed = false;
+        $failedCount++;
     }
 }
 
-if ($allPassed) {
-    echo PHP_EOL . ">>> ALL 12 TEST SUITES PASSED 100%! <<<" . PHP_EOL;
+if ($allPassed && $passedCount > 0) {
+    echo PHP_EOL . ">>> ALL {$passedCount} TEST SUITES PASSED 100%! <<<" . PHP_EOL;
 } else {
-    echo PHP_EOL . ">>> SOME TEST SUITES FAILED! <<<" . PHP_EOL;
+    echo PHP_EOL . ">>> {$failedCount} TEST SUITE(S) FAILED ({$passedCount} passed)! <<<" . PHP_EOL;
     exit(1);
 }

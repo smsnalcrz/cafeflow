@@ -146,7 +146,7 @@ foreach ($tables as $tMeta) {
                 }
             }
             if ($table === 'user_sessions') {
-                if (!in_array((string) ($row['auth_method'] ?? ''), ['password', 'password_2fa', 'direct_2fa', 'remember_me'], true)) {
+                if (!in_array((string) ($row['auth_method'] ?? ''), ['password', 'password_2fa', 'direct_2fa', 'remember_me', 'password_remembered_device'], true)) {
                     $row['auth_method'] = 'password';
                 }
                 if (isset($row['logout_reason']) && !in_array((string) $row['logout_reason'], ['user_logout', 'timeout', 'revoked', 'session_expired'], true)) {

@@ -104,7 +104,7 @@
         </div>
 
         <div class="image-upload-wrap">
-          <label>Product Image (JPG, PNG, WebP)
+          <label>Product Image (JPG, PNG, WebP · Max 4MB)
             <input type="file" id="pImageInput" accept="image/jpeg,image/png,image/webp">
           </label>
           <div class="image-preview-box" id="imagePreviewBox" hidden>

@@ -309,7 +309,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   ip_address        VARCHAR(45)  NOT NULL,
   user_agent        VARCHAR(255) NOT NULL,
   auth_method       TEXT         NOT NULL DEFAULT 'password'
-    CHECK (auth_method IN ('password', 'password_2fa', 'direct_2fa', 'remember_me')),
+    CHECK (auth_method IN ('password', 'password_2fa', 'direct_2fa', 'remember_me', 'password_remembered_device')),
   login_at          TIMESTAMP(3) NOT NULL,
   last_heartbeat_at TIMESTAMP(3) NOT NULL,
   logout_at         TIMESTAMP(3) NULL DEFAULT NULL,

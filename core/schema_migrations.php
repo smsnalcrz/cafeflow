@@ -283,7 +283,7 @@ if (!function_exists('run_schema_migrations')) {
                         user_id INT UNSIGNED NULL DEFAULT NULL,
                         ip_address VARCHAR(45) NOT NULL,
                         user_agent VARCHAR(255) NOT NULL,
-                        auth_method ENUM('password', 'password_2fa', 'direct_2fa') NOT NULL DEFAULT 'password',
+                        auth_method ENUM('password', 'password_2fa', 'direct_2fa', 'remember_me', 'password_remembered_device') NOT NULL DEFAULT 'password',
                         login_at DATETIME(3) NOT NULL,
                         last_heartbeat_at DATETIME(3) NOT NULL,
                         logout_at DATETIME(3) NULL DEFAULT NULL,
@@ -293,6 +293,27 @@ if (!function_exists('run_schema_migrations')) {
                         INDEX idx_sessions_user_login (user_id, login_at),
                         INDEX idx_sessions_last_heartbeat (last_heartbeat_at),
                         CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE SET NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                ");
+            } else {
+                try {
+                    $authCol = $pdo->query("SHOW COLUMNS FROM user_sessions LIKE 'auth_method'")->fetch(PDO::FETCH_ASSOC);
+                    $typeStr = (string) ($authCol['Type'] ?? '');
+                    if ($typeStr !== '' && (!str_contains($typeStr, 'remember_me') || !str_contains($typeStr, 'password_remembered_device'))) {
+                        $pdo->exec("ALTER TABLE user_sessions MODIFY COLUMN auth_method ENUM('password', 'password_2fa', 'direct_2fa', 'remember_me', 'password_remembered_device') NOT NULL DEFAULT 'password'");
+                    }
+                } catch (Throwable $e) {
+                    // Ignore if table alteration is unsupported
+                }
+            }
+
+            if (!in_array('php_sessions', $tables, true)) {
+                $pdo->exec("
+                    CREATE TABLE IF NOT EXISTS php_sessions (
+                        session_id VARCHAR(128) NOT NULL PRIMARY KEY,
+                        payload MEDIUMTEXT NOT NULL,
+                        expires_at BIGINT NOT NULL,
+                        INDEX idx_php_sessions_expires (expires_at)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 ");
             }

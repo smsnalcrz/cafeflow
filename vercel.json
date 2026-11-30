@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "mkdir -p _api_src public && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done && cp -r assets uploads public/",
+  "buildCommand": "mkdir -p _api_src public && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done && cp -r assets uploads public/ && rm -f public/uploads/.htaccess",
   "outputDirectory": "public",
   "functions": {
     "api/router.php": {
@@ -18,9 +18,13 @@
       "dest": "/403"
     },
     {
-      "src": "^/(\\.env.*|\\.htaccess|\\.git.*|vercel\\.json|README\\.md)$",
+      "src": "^/(\\.env.*|\\.htaccess|uploads/\\.htaccess|\\.git.*|vercel\\.json|README\\.md)$",
       "status": 404,
       "dest": "/404"
+    },
+    {
+      "src": "^/favicon\\.ico$",
+      "dest": "/assets/images/favicon.svg"
     },
     {
       "src": "^/assets/(.*)",
@@ -41,11 +45,11 @@
       "dest": "/api/router.php?__cf_target=api/$1"
     },
     {
-      "src": "^/login\\.php$",
+      "src": "^/login(?:\\.php)?/?$",
       "dest": "/api/router.php?__cf_target=login.php"
     },
     {
-      "src": "^/logout\\.php$",
+      "src": "^/logout(?:\\.php)?/?$",
       "dest": "/api/router.php?__cf_target=logout.php"
     },
     {
