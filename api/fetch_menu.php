@@ -11,6 +11,7 @@ require_once __DIR__ . '/../core/recipe_engine.php';
 require_role('barista');
 
 require_method('GET');
+release_session_lock();
 
 $pdo = db();
 

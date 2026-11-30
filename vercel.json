@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "mkdir -p _api_src public && for f in api/*.php; do if [ \"$f\" != \"api/router.php\" ]; then mv \"$f\" _api_src/; fi; done && cp -r assets uploads public/ && rm -f public/uploads/.htaccess",
   "outputDirectory": "public",
+  "regions": ["hnd1"],
   "functions": {
     "api/router.php": {
       "runtime": "vercel-php@0.7.3",

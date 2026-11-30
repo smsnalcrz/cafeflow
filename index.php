@@ -14,6 +14,7 @@ require_once __DIR__ . '/core/auth.php';
 $currentUser = require_login();
 $currentRole = strtolower($currentUser['role'] ?? 'barista');
 $csrfToken = get_csrf_token();
+release_session_lock();
 
 if (!headers_sent()) {
   header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');

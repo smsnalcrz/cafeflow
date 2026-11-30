@@ -33,6 +33,8 @@ if (!class_exists('CafeFlowDbSessionHandler')) {
     {
         private PDO $pdo;
         private int $ttl;
+        private ?string $lastReadId = null;
+        private ?string $lastReadData = null;
 
         public function __construct(PDO $pdo, int $ttl = 86400)
         {
@@ -56,7 +58,15 @@ if (!class_exists('CafeFlowDbSessionHandler')) {
                 $stmt = $this->pdo->prepare('SELECT payload FROM php_sessions WHERE session_id = ? AND expires_at >= ? LIMIT 1');
                 $stmt->execute([$id, time()]);
                 $data = $stmt->fetchColumn();
-                return is_string($data) ? $data : '';
+                $payload = is_string($data) ? $data : '';
+                if ($payload !== '') {
+                    $this->lastReadId = $id;
+                    $this->lastReadData = $payload;
+                } else {
+                    $this->lastReadId = null;
+                    $this->lastReadData = null;
+                }
+                return $payload;
             } catch (Throwable $e) {
                 error_log('[CafeFlow DbSession read] ' . $e->getMessage());
                 return '';
@@ -65,6 +75,9 @@ if (!class_exists('CafeFlowDbSessionHandler')) {
 
         public function write(string $id, string $data): bool
         {
+            if ($data !== '' && $this->lastReadId === $id && $this->lastReadData === $data) {
+                return true;
+            }
             try {
                 $expiresAt = time() + $this->ttl;
                 if (db_is_pgsql($this->pdo)) {
@@ -84,7 +97,12 @@ if (!class_exists('CafeFlowDbSessionHandler')) {
                             expires_at = VALUES(expires_at)
                     ');
                 }
-                return $stmt->execute([$id, $data, $expiresAt]);
+                $ok = $stmt->execute([$id, $data, $expiresAt]);
+                if ($ok) {
+                    $this->lastReadId = $id;
+                    $this->lastReadData = $data;
+                }
+                return $ok;
             } catch (Throwable $e) {
                 error_log('[CafeFlow DbSession write] ' . $e->getMessage());
                 return false;
@@ -93,6 +111,10 @@ if (!class_exists('CafeFlowDbSessionHandler')) {
 
         public function destroy(string $id): bool
         {
+            if ($this->lastReadId === $id) {
+                $this->lastReadId = null;
+                $this->lastReadData = null;
+            }
             try {
                 $stmt = $this->pdo->prepare('DELETE FROM php_sessions WHERE session_id = ?');
                 return $stmt->execute([$id]);
@@ -200,7 +222,9 @@ function current_user(bool $forceFresh = false): ?array
     if (!empty($_SESSION['last_activity']) && ($now - (int)$_SESSION['last_activity']) > SESSION_IDLE_TIMEOUT) {
         $hasRememberToken = !empty($_COOKIE[REMEMBER_ME_COOKIE_NAME]);
         if ($hasRememberToken && is_device_remembered((int)$_SESSION['user_id'])) {
-            $_SESSION['last_activity'] = $now;
+            if (empty($_SESSION['last_activity']) || ($now - (int)$_SESSION['last_activity']) >= 60) {
+        $_SESSION['last_activity'] = $now;
+    }
         } else {
             logout_user('timeout');
             if (is_api_request()) {
@@ -215,7 +239,9 @@ function current_user(bool $forceFresh = false): ?array
             }
         }
     }
-    $_SESSION['last_activity'] = $now;
+    if (empty($_SESSION['last_activity']) || ($now - (int)$_SESSION['last_activity']) >= 60) {
+        $_SESSION['last_activity'] = $now;
+    }
 
     if ($cachedUser !== null && $cachedUser['user_id'] === $_SESSION['user_id']) {
         return $cachedUser;
@@ -333,7 +359,14 @@ function require_login(): array
                 'code'    => 'UNAUTHENTICATED'
             ], 401);
         } else {
-            $currentUri = $_SERVER['REQUEST_URI'] ?? 'index.php';
+            $currentUri = (string) ($_SERVER['REQUEST_URI'] ?? 'index.php');
+            // Strip internal Vercel router query parameter from post-login redirect URLs
+            $currentUri = preg_replace('/([?&])__cf_target=[^&]*(&?)/', '$1', $currentUri) ?? $currentUri;
+            $currentUri = str_replace('?&', '?', $currentUri);
+            $currentUri = rtrim($currentUri, '?&');
+            if ($currentUri === '') {
+                $currentUri = '/';
+            }
             $redirect = urlencode($currentUri);
             header("Location: login.php?redirect={$redirect}");
             exit;
