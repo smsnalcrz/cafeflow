@@ -2726,6 +2726,7 @@
   margin-bottom: 22px;
 }
 .sales-kpi-card {
+  min-width: 0;
   background: var(--surface);
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
@@ -2750,14 +2751,16 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 8px;
+  min-width: 0;
 }
 .sales-kpi-title {
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.6px;
+  line-height: 1.25;
   color: var(--muted);
-  flex: 1 1 auto;
+  flex: 1 1 110px;
   min-width: 0;
 }
 .sales-kpi-badge {
