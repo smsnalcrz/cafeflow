@@ -411,7 +411,7 @@ window.CafeFlow = window.CafeFlow || {};
             position: 'top',
             labels: {
               color: colors.text,
-              font: { weight: '600', size: 12 },
+              font: { family: "'Inter', system-ui, sans-serif", weight: '600', size: 13 },
               usePointStyle: true,
               boxWidth: 8
             }
@@ -421,8 +421,8 @@ window.CafeFlow = window.CafeFlow || {};
             titleColor: '#FFFFFF',
             bodyColor: '#FFFFFF',
             footerColor: '#FFFFFF',
-            titleFont: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', size: 12, weight: '700' },
-            bodyFont: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', size: 12, weight: '500' },
+            titleFont: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' },
+            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '500' },
             borderColor: colors.tooltipBorder,
             borderWidth: 1,
             padding: 10,
@@ -455,7 +455,7 @@ window.CafeFlow = window.CafeFlow || {};
             grid: { color: colors.grid },
             ticks: {
               color: colors.muted,
-              font: { size: 11 },
+              font: { family: "'Inter', system-ui, sans-serif", size: 12 },
               maxRotation: (_predPeriod === 'month') ? 45 : 0
             }
           },
@@ -463,7 +463,7 @@ window.CafeFlow = window.CafeFlow || {};
             grid: { color: colors.grid },
             ticks: {
               color: colors.muted,
-              font: { size: 11 },
+              font: { family: "'Inter', system-ui, sans-serif", size: 12 },
               callback: (value) => '₱' + Number(value).toLocaleString()
             },
             beginAtZero: true

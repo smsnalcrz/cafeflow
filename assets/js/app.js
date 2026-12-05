@@ -24,6 +24,11 @@ window.CafeFlow = window.CafeFlow || {};
   const { initWasteEvents } = window.CafeFlow.waste || {};
 
   function initApp() {
+    // Set Chart.js default typeface to match dashboard UI font
+    if (window.Chart && window.Chart.defaults && window.Chart.defaults.font) {
+      window.Chart.defaults.font.family = "'Inter', system-ui, -apple-system, sans-serif";
+    }
+
     // 0. Initialize theme (dark / light mode)
     if (window.CafeFlow.theme && window.CafeFlow.theme.initTheme) {
       window.CafeFlow.theme.initTheme();

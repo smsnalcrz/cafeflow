@@ -605,8 +605,11 @@ if ($format === 'html') {
       <meta charset="utf-8">
       <link rel="icon" type="image/svg+xml" href="../assets/images/favicon.svg?v=<?= (int) @filemtime(__DIR__ . '/../assets/images/favicon.svg') ?>">
       <title>Sales Report · <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?> · DK Cafe</title>
+      <link rel="preconnect" href="https://fonts.googleapis.com">
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
       <style>
-        body { font-family: system-ui, -apple-system, sans-serif; margin: 30px; color: #2c1a0e; background: #faf6f0; }
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; font-size: 16px; margin: 30px; color: #2c1a0e; background: #faf6f0; font-variant-numeric: tabular-nums; }
         .wrap { max-width: 800px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.08); }
         h1 { margin: 0 0 6px; font-size: 24px; }
         .meta { color: #7e6a59; margin-bottom: 20px; font-size: 14px; }

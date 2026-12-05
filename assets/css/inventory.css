@@ -7,12 +7,12 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 15px;
+  font-size: 15.5px;
 }
 .table th {
   padding: 10px 10px;
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -26,7 +26,7 @@
 }
 .table tr:hover td { background: var(--cream); }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; }
-.table .name { font-weight: 700; font-size: 16px; color: var(--ink); }
+.table .name { font-weight: 700; font-size: 16.5px; color: var(--ink); }
 .table .act { text-align: right; white-space: nowrap; }
 .table .act .btn + .btn { margin-left: 8px; }
 .table .act .btn.btn-delete:hover {
@@ -84,7 +84,7 @@
   flex-direction: column;
   gap: 6px;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: .5px;
@@ -152,7 +152,7 @@
   background: var(--red-light);
   color: var(--red);
   font-weight: 600;
-  font-size: 14px;
+  font-size: 14.5px;
 }
 
 /* ======================================================================

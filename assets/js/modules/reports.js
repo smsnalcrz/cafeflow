@@ -2146,9 +2146,9 @@ window.CafeFlow = window.CafeFlow || {};
                 tooltip: {
                   backgroundColor: '#162318',
                   titleColor: '#ffffff',
-                  titleFont: { family: "'Work Sans', sans-serif", weight: '700', size: 12 },
+                  titleFont: { family: "'Inter', system-ui, sans-serif", weight: '700', size: 13 },
                   bodyColor: 'rgba(255,255,255,0.9)',
-                  bodyFont: { family: "'Work Sans', sans-serif", size: 12 },
+                  bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13 },
                   padding: 10,
                   cornerRadius: 8,
                   borderColor: 'rgba(255,255,255,0.12)',
@@ -2161,13 +2161,13 @@ window.CafeFlow = window.CafeFlow || {};
               scales: {
                 x: {
                   grid: { display: false },
-                  ticks: { font: { family: "'Work Sans', sans-serif", size: 11, weight: '600' }, color: '#5a7a63' }
+                  ticks: { font: { family: "'Inter', system-ui, sans-serif", size: 12, weight: '600' }, color: '#5a7a63' }
                 },
                 y: {
                   beginAtZero: true,
                   grid: { color: 'rgba(22, 35, 24, 0.06)' },
                   ticks: {
-                    font: { family: "'Work Sans', sans-serif", size: 11 },
+                    font: { family: "'Inter', system-ui, sans-serif", size: 12 },
                     color: '#5a7a63',
                     callback: v => '₱' + (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v)
                   }

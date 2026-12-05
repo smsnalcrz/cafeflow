@@ -28,10 +28,10 @@
   min-width: 220px;
 }
 .modal-subtitle {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--muted);
   margin: 0;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 /* View Sub-Tabs (Overview, Materials, Income Loss, Waste Log) */
@@ -49,7 +49,7 @@
   border: 1px solid transparent;
   padding: 8px 16px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
@@ -105,7 +105,7 @@
 }
 
 .waste-kpi-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.6px;

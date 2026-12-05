@@ -700,15 +700,15 @@ window.CafeFlow = window.CafeFlow || {};
               boxWidth: 12,
               padding: 14,
               color: colors.textColor,
-              font: { family: "'Work Sans', sans-serif", size: 12, weight: '700' }
+              font: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' }
             }
           },
           tooltip: {
             backgroundColor: colors.tooltipBg,
             titleColor: '#ffffff',
-            titleFont: { family: "'Work Sans', sans-serif", weight: '700', size: 12 },
+            titleFont: { family: "'Inter', system-ui, sans-serif", weight: '700', size: 13 },
             bodyColor: 'rgba(255,255,255,0.92)',
-            bodyFont: { family: "'Work Sans', sans-serif", size: 12 },
+            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13 },
             padding: 10,
             cornerRadius: 8,
             borderColor: colors.tooltipBorder,
@@ -728,7 +728,7 @@ window.CafeFlow = window.CafeFlow || {};
           x: {
             grid: { display: false },
             ticks: {
-              font: { family: "'Work Sans', sans-serif", size: 11, weight: '700' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 12, weight: '700' },
               color: colors.mutedColor
             }
           },
@@ -738,7 +738,7 @@ window.CafeFlow = window.CafeFlow || {};
             beginAtZero: true,
             grid: { color: colors.gridColor },
             ticks: {
-              font: { family: "'Work Sans', sans-serif", size: 11, weight: '600' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 12, weight: '600' },
               color: colors.mutedColor,
               callback: (v) => '₱' + (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : Number(v).toLocaleString())
             }
@@ -749,7 +749,7 @@ window.CafeFlow = window.CafeFlow || {};
             beginAtZero: true,
             grid: { drawOnChartArea: false },
             ticks: {
-              font: { family: "'Work Sans', sans-serif", size: 11, weight: '600' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 12, weight: '600' },
               color: colors.mutedColor,
               precision: 0
             }
@@ -795,15 +795,15 @@ window.CafeFlow = window.CafeFlow || {};
               boxWidth: 10,
               padding: 12,
               color: colors.textColor,
-              font: { family: "'Work Sans', sans-serif", size: 12, weight: '700' }
+              font: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' }
             }
           },
           tooltip: {
             backgroundColor: colors.tooltipBg,
             titleColor: '#ffffff',
-            titleFont: { family: "'Work Sans', sans-serif", weight: '700', size: 12 },
+            titleFont: { family: "'Inter', system-ui, sans-serif", weight: '700', size: 13 },
             bodyColor: 'rgba(255,255,255,0.92)',
-            bodyFont: { family: "'Work Sans', sans-serif", size: 12 },
+            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13 },
             padding: 10,
             cornerRadius: 8,
             borderColor: colors.tooltipBorder,

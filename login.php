@@ -39,6 +39,9 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
   <meta name="theme-color" content="#162318">
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg?v=<?= $ver('assets/images/favicon.svg') ?>">
   <title>Sign In · CafeFlow & DK Cafe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="assets/css/variables.css?v=<?= $ver('assets/css/variables.css') ?>">
   <link rel="stylesheet" href="assets/css/base.css?v=<?= $ver('assets/css/base.css') ?>">
   <link rel="stylesheet" href="assets/css/login.css?v=<?= $ver('assets/css/login.css') ?>">

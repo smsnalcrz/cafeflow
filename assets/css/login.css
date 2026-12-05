@@ -11,6 +11,8 @@ body {
   justify-content: center;
   background: radial-gradient(circle at 50% 30%, #1f3325 0%, #162318 80%);
   color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16.5px;
   padding: 20px;
   overflow-y: auto;
 }
@@ -107,7 +109,7 @@ body {
   letter-spacing: -0.3px;
 }
 .auth-card-subtitle {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
   margin: 0;
   font-weight: 500;
@@ -121,7 +123,7 @@ body {
 .auth-alert {
   padding: 11px 14px;
   border-radius: var(--radius-sm);
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   margin-bottom: 16px;
   display: flex;
@@ -183,7 +185,7 @@ body {
 }
 .auth-field label {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink);
   margin-bottom: 6px;
@@ -199,7 +201,7 @@ body {
   padding: 0 14px;
   border: 1.5px solid var(--line);
   border-radius: var(--radius-sm);
-  font-size: 14.5px;
+  font-size: 15.5px;
   color: var(--ink);
   background: var(--cream);
   transition: all var(--dur-fast);
@@ -239,7 +241,7 @@ body {
   border-radius: var(--radius-sm);
   background: var(--caramel);
   color: #ffffff;
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.2px;
   border: none;
@@ -336,7 +338,7 @@ body {
   width: 100%;
   height: 52px;
   text-align: center;
-  font-family: 'Consolas', 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 24px;
   font-weight: 800;
   letter-spacing: 8px;
@@ -357,7 +359,7 @@ body {
   width: 100%;
   height: 50px;
   text-align: center;
-  font-family: 'Consolas', 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 19px;
   font-weight: 800;
   letter-spacing: 3px;
@@ -427,7 +429,7 @@ body {
   gap: 10px;
 }
 .setup-key-text {
-  font-family: 'Consolas', 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: 16px;
   font-weight: 800;
   color: #1B4332;
@@ -470,8 +472,8 @@ body {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px 6px;
-  font-family: 'Consolas', monospace;
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
   font-weight: 800;
   text-align: center;
   color: var(--espresso);

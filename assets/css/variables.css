@@ -49,6 +49,10 @@
   --violet:         #7B5EA7;
   --forest:         #2C1E16;
 
+  /* Typography (Dashboard-optimized sans + tabular mono) */
+  --font-sans:      'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:      'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
   /* Layout */
   --topbar-h:   80px;
   --radius-sm:  10px;

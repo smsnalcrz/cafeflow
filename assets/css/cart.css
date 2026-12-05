@@ -26,7 +26,7 @@
   flex-shrink: 0;
 }
 .cart-head h2 {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: -.2px;
   color: var(--ink);
@@ -58,7 +58,7 @@
 }
 .line-name {
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 14.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -67,7 +67,7 @@
 .line-total {
   text-align: right;
   font-weight: 800;
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
@@ -115,7 +115,7 @@
   justify-content: space-between;
   align-items: baseline;
   width: 100%;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
@@ -137,7 +137,7 @@
   height: 46px;
   border-radius: var(--radius-sm);
   color: #fff;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 800;
   letter-spacing: .2px;
   display: flex;
@@ -202,7 +202,7 @@
 #payTenderedInput[type=number] {
   -moz-appearance: textfield;
 }
-.pay-due span { font-weight: 700; color: var(--muted); text-transform: uppercase; font-size: 13px; }
+.pay-due span { font-weight: 700; color: var(--muted); text-transform: uppercase; font-size: 14px; }
 .pay-due strong { font-size: 24px; font-weight: 900; color: var(--ink); }
 .quick-amounts {
   display: flex;
@@ -244,7 +244,7 @@
   border: 1.5px solid rgba(46, 125, 91, 0.3);
   color: var(--green);
 }
-.pay-change span { font-weight: 700; font-size: 13px; text-transform: uppercase; }
+.pay-change span { font-weight: 700; font-size: 14px; text-transform: uppercase; }
 .pay-change strong { font-size: 22px; font-weight: 900; }
 
 /* ======================================================================

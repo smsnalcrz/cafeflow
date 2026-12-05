@@ -90,14 +90,14 @@
   flex-wrap: wrap;
 }
 .pred-alert-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 800;
   color: var(--ink);
   letter-spacing: .3px;
   text-transform: uppercase;
 }
 .pred-alert-tag {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 3px 9px;
   border-radius: 999px;
@@ -107,8 +107,8 @@
 }
 .pred-alert-text {
   margin: 0;
-  font-family: 'Work Sans', system-ui, -apple-system, sans-serif;
-  font-size: 12.5px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
   line-height: 1.55;
   color: var(--ink);
 }
@@ -147,20 +147,20 @@
 .pred-kpi-card.hero .kpi-sub { color: rgba(255,255,255,0.75); }
 
 .pred-kpi-card .kpi-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .5px;
   color: var(--muted);
 }
 .pred-kpi-card .kpi-val {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 800;
   color: var(--ink);
   line-height: 1.2;
 }
 .pred-kpi-card .kpi-sub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .pred-kpi-badge {
@@ -304,13 +304,13 @@
   gap: 2px;
 }
 .chart-panel-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 800;
   color: var(--ink);
   letter-spacing: .2px;
 }
 .chart-panel-subtitle {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--muted);
   font-weight: 500;
 }
@@ -421,14 +421,14 @@
   font-size: 14px;
 }
 .pred-peak-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .4px;
   color: var(--muted);
 }
 .pred-peak-badge {
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
@@ -703,8 +703,8 @@
 .pred-breakdown-table td.num {
   text-align: right;
   font-weight: 700;
-  font-family: monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
 }
 
 /* ------------------------------------------------------------------ *
@@ -722,15 +722,15 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .6px;
   color: var(--caramel);
 }
 .pred-narrative-body {
-  font-family: 'Work Sans', system-ui, -apple-system, sans-serif;
-  font-size: 13px;
+  font-family: var(--font-sans);
+  font-size: 14px;
   line-height: 1.6;
   color: var(--ink);
   text-align: justify;

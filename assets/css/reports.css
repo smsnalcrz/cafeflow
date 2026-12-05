@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Work+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
-
 /* ======================================================================
    SALES REPORTS 60-30-10 INTERIOR-INSPIRED PALETTE DESIGN TOKENS
    60% Canvas & Cards: #FAF7F2 (steamed-milk cream), #FFFFFF (cards), #E6DDD3 (oat-milk borders)
@@ -53,7 +51,7 @@
   --blue-light: rgba(123, 94, 167, 0.12);
 
   color: var(--ink);
-  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* Dark mode espresso roastery styling */
@@ -181,7 +179,7 @@
   border-radius: 7px;
   background: transparent;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--muted);
   white-space: nowrap;
   border: none;
@@ -252,7 +250,7 @@
   gap: 8px;
 }
 .picker-label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .5px;
@@ -265,7 +263,7 @@
   border-radius: 8px;
   background: var(--surface-card, #fff);
   font-weight: 600;
-  font-size: 14px;
+  font-size: 14.5px;
   color: var(--ink);
   transition: border-color var(--dur-fast);
 }
@@ -282,7 +280,7 @@
   border-radius: 999px;
   background: var(--cream);
   border: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
 }
@@ -294,7 +292,7 @@
   border-radius: 999px;
   background: var(--caramel-pale);
   border: 1px solid var(--caramel-soft);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--caramel);
 }
@@ -302,7 +300,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--muted);
   flex-wrap: wrap;
@@ -992,13 +990,13 @@
   vertical-align: middle;
 }
 .tx-table tr:hover td { background: var(--cream); }
-.tx-no { font-weight: 800; font-family: monospace; font-size: 15px; color: var(--ink); }
+.tx-no { font-weight: 800; font-family: var(--font-mono); font-size: 15px; color: var(--ink); }
 .tx-items-summary {
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink-mid);
 }
 .table-total-row td {
@@ -1247,7 +1245,7 @@
   border-bottom: 1px solid #2B231F;
   vertical-align: middle;
   color: #F5EFEA;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .tx-split-card .tx-table tr:hover td {
@@ -1256,8 +1254,8 @@
 
 .tx-split-card .tx-no {
   font-weight: 800;
-  font-family: monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 13px;
   color: var(--caramel, #C87D4B);
   white-space: nowrap;
 }
@@ -1465,7 +1463,7 @@
   padding: 24px 20px;
   box-shadow: 0 4px 16px rgba(44, 30, 22, 0.1);
   border: 1.5px solid var(--line);
-  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace, sans-serif;
+  font-family: var(--font-sans);
   color: var(--ink);
   position: relative;
 }
@@ -1493,7 +1491,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .receipt-meta-grid span { color: var(--muted); }
 .receipt-meta-grid strong { text-align: right; font-variant-numeric: tabular-nums; }
@@ -1501,12 +1499,12 @@
 .receipt-items-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
   margin: 10px 0;
 }
 .receipt-items-table th {
   padding: 6px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   color: var(--muted);
@@ -1524,7 +1522,7 @@
   flex-direction: column;
   gap: 4px;
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .receipt-total-row {
   display: flex;
@@ -1532,7 +1530,7 @@
   padding: 2px 0;
 }
 .receipt-total-row.grand {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 900;
   color: var(--ink);
   padding: 8px 0;
@@ -1543,14 +1541,14 @@
 .receipt-barcode {
   text-align: center;
   margin: 16px 0 6px;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 22px;
   letter-spacing: 5px;
   opacity: .5;
 }
 .receipt-footer {
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 6px;
 }
@@ -2088,14 +2086,14 @@
   background: var(--caramel);
 }
 .summary-role-tag {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
 }
 .summary-narrative-text {
-  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 13.5px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
   line-height: 1.58;
   letter-spacing: -0.15px;
   color: var(--ink);
@@ -2144,7 +2142,7 @@
   color: var(--muted);
 }
 
-/* Narrative boxes for individual charts and sections - Work Sans, 13.5px, Justified, 2-section separation */
+/* Narrative boxes for individual charts and sections - Inter, 14.5px, Justified, 2-section separation */
 .chart-narrative-box {
   background: var(--parchment);
   border-top: 1px solid var(--line);
@@ -2157,7 +2155,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--caramel);
   text-transform: uppercase;
@@ -2176,8 +2174,8 @@
 .status-pip.amber { background: var(--amber); }
 
 .chart-narrative-body {
-  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 13.5px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
   line-height: 1.58;
   letter-spacing: -0.15px;
   color: var(--ink);
@@ -2316,15 +2314,15 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--caramel);
   text-transform: uppercase;
   letter-spacing: .4px;
 }
 .breakdown-narrative-body {
-  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 13.5px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
   line-height: 1.58;
   letter-spacing: -0.15px;
   color: var(--ink);
@@ -2471,8 +2469,8 @@
   color: #ffffff;
 }
 .dataset-alert-text {
-  font-family: 'Work Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 12.5px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
   line-height: 1.5;
   margin: 0;
   text-align: justify;

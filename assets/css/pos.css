@@ -411,7 +411,7 @@
   gap: 8px;
 }
 .item-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
   color: var(--ink);
@@ -421,7 +421,7 @@
   text-align: left;
 }
 .item-price {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   color: var(--caramel);
   font-variant-numeric: tabular-nums;
@@ -449,7 +449,7 @@
   gap: 4px;
   padding: 2.5px 7px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: -0.1px;
   line-height: 1.2;
@@ -478,7 +478,7 @@
   background: var(--cream);
   color: var(--muted);
   border: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: 11.5px;
   text-transform: capitalize;
 }
 
@@ -489,7 +489,7 @@
   gap: 3px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
   border: 1px solid transparent;
