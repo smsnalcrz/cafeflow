@@ -59,6 +59,14 @@ $data = $isForm ? $_POST : read_json();
 
 $action = trim($data['action'] ?? '');
 $clientIp = get_client_ip();
+$csrfTokenInput = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+
+// Enforce CSRF on session-bound POST actions whenever a CSRF token is active in session
+if (in_array($action, ['verify_2fa', 'cancel_2fa', 'forgot_password_verify', 'forgot_password_complete', 'cancel_reset'], true)) {
+    if (!empty($_SESSION['csrf_token']) && !validate_csrf_token($csrfTokenInput)) {
+        fail(403, 'CSRF security token invalid or missing. Please refresh and try again.');
+    }
+}
 
 // -----------------------------------------------------------------------------
 // 1. Action: Login
@@ -356,6 +364,9 @@ if ($action === 'register') {
 // 5. Action: Logout
 // -----------------------------------------------------------------------------
 if ($action === 'logout') {
+    if (!empty($_SESSION['user_id']) && !validate_csrf_token($csrfTokenInput)) {
+        fail(403, 'CSRF security token invalid or missing. Please refresh and try again.');
+    }
     clear_pending_2fa();
     clear_pending_password_reset();
     logout_user();

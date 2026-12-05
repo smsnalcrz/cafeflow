@@ -35,7 +35,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#162318">
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg?v=<?= $ver('assets/images/favicon.svg') ?>">
   <title>Sign In · CafeFlow & DK Cafe</title>

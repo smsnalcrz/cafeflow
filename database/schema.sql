@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS menu_products (
   name                VARCHAR(100)  NOT NULL,
   category            VARCHAR(50)   NOT NULL DEFAULT 'Coffee',
   price               DECIMAL(8,2)  NOT NULL,
-  image_url           VARCHAR(255)  NULL DEFAULT NULL,
+  image_url           VARCHAR(512)  NULL DEFAULT NULL,
   stock_quantity      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   track_stock         TINYINT(1)    NOT NULL DEFAULT 1,
   has_sizes           TINYINT(1)    NOT NULL DEFAULT 1,

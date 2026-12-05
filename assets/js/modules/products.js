@@ -588,7 +588,7 @@ window.CafeFlow = window.CafeFlow || {};
 
       list.innerHTML = `
 
-        <div style="text-align:center; padding:14px 8px; color:var(--muted); font-size:12.5px; border:1px dashed var(--line); border-radius:var(--radius-xs); background:#ffffff;">
+        <div style="text-align:center; padding:14px 8px; color:var(--muted); font-size:12.5px; border:1px dashed var(--line); border-radius:var(--radius-xs); background:var(--surface);">
 
           No cup sizes added. Click <strong>+ Add Cup Size</strong> or choose a preset above.
 

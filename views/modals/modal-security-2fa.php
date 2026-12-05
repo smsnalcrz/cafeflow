@@ -54,7 +54,7 @@
             <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">Please confirm your current password to begin 2FA setup.</p>
             <form id="sec2faPasswordForm" novalidate>
               <div style="margin-bottom: 16px;">
-                <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
+                <label for="sec2faCurrentPass" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
                 <div class="pass-input-wrap">
                   <input type="password" id="sec2faCurrentPass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
                   <button type="button" class="btn-toggle-pass" data-target="sec2faCurrentPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
@@ -85,7 +85,7 @@
 
             <form id="sec2faConfirmForm" novalidate>
               <div style="margin-bottom: 16px;">
-                <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; text-align: center;">Enter 6-Digit Authenticator Code</label>
+                <label for="sec2faConfirmCodeInput" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; text-align: center;">Enter 6-Digit Authenticator Code</label>
                 <input type="text" id="sec2faConfirmCodeInput" class="search-input" maxlength="6" inputmode="numeric" autocomplete="one-time-code" style="text-align: center; font-family: monospace; font-size: 24px; font-weight: 800; letter-spacing: 8px; height: 50px; width: 100%; box-sizing: border-box;" placeholder="······">
               </div>
               <p class="form-error" id="sec2faConfirmError" hidden style="color: var(--red); font-size: 13px; margin: 0 0 14px;"></p>
@@ -126,14 +126,14 @@
           <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">This will remove Google Authenticator protection from your account. Enter your password and current 6-digit code to confirm:</p>
           <form id="sec2faDisableForm" novalidate>
             <div style="margin-bottom: 14px;">
-              <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
+              <label for="sec2faDisablePass" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
               <div class="pass-input-wrap">
                 <input type="password" id="sec2faDisablePass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
                 <button type="button" class="btn-toggle-pass" data-target="sec2faDisablePass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </div>
             <div style="margin-bottom: 16px;">
-              <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">6-Digit Authenticator Code</label>
+              <label for="sec2faDisableCode" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">6-Digit Authenticator Code</label>
               <input type="text" id="sec2faDisableCode" class="search-input" maxlength="6" inputmode="numeric" style="text-align: center; font-family: monospace; font-size: 20px; font-weight: 800; letter-spacing: 6px; width: 100%; box-sizing: border-box;" placeholder="······" required>
             </div>
             <p class="form-error" id="sec2faDisableError" hidden style="color: var(--red); font-size: 13px; margin: 0 0 14px;"></p>
@@ -150,14 +150,14 @@
           <p style="font-size: 13px; color: var(--muted); margin: 0 0 16px;">This will invalidate all current recovery codes and generate 8 new codes. Enter your password and current 6-digit code to confirm:</p>
           <form id="sec2faRegenForm" novalidate>
             <div style="margin-bottom: 14px;">
-              <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
+              <label for="sec2faRegenPass" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
               <div class="pass-input-wrap">
                 <input type="password" id="sec2faRegenPass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
                 <button type="button" class="btn-toggle-pass" data-target="sec2faRegenPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </div>
             <div style="margin-bottom: 16px;">
-              <label style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">6-Digit Authenticator Code</label>
+              <label for="sec2faRegenCode" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">6-Digit Authenticator Code</label>
               <input type="text" id="sec2faRegenCode" class="search-input" maxlength="6" inputmode="numeric" style="text-align: center; font-family: monospace; font-size: 20px; font-weight: 800; letter-spacing: 6px; width: 100%; box-sizing: border-box;" placeholder="······" required>
             </div>
             <p class="form-error" id="sec2faRegenError" hidden style="color: var(--red); font-size: 13px; margin: 0 0 14px;"></p>

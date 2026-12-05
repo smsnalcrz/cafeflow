@@ -19,7 +19,14 @@ if (!function_exists('run_schema_migrations')) {
                 $pdo->exec("ALTER TABLE menu_products ADD COLUMN category VARCHAR(50) NOT NULL DEFAULT 'Coffee' AFTER name");
             }
             if (!in_array('image_url', $cols, true)) {
-                $pdo->exec("ALTER TABLE menu_products ADD COLUMN image_url VARCHAR(255) NULL DEFAULT NULL AFTER price");
+                $pdo->exec("ALTER TABLE menu_products ADD COLUMN image_url VARCHAR(512) NULL DEFAULT NULL AFTER price");
+            } else {
+                try {
+                    $imgCol = $pdo->query("SHOW COLUMNS FROM menu_products LIKE 'image_url'")->fetch(PDO::FETCH_ASSOC);
+                    if ($imgCol && preg_match('/varchar\((\d+)\)/i', (string) ($imgCol['Type'] ?? ''), $m) && (int) $m[1] < 512) {
+                        $pdo->exec("ALTER TABLE menu_products MODIFY COLUMN image_url VARCHAR(512) NULL DEFAULT NULL");
+                    }
+                } catch (Throwable $e) {}
             }
             if (!in_array('stock_quantity', $cols, true)) {
                 $pdo->exec("ALTER TABLE menu_products ADD COLUMN stock_quantity DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER image_url");
@@ -133,7 +140,7 @@ if (!function_exists('run_schema_migrations')) {
                 $fkRule = $pdo->query("
                     SELECT DELETE_RULE 
                       FROM information_schema.REFERENTIAL_CONSTRAINTS 
-                     WHERE CONSTRAINT_SCHEMA = 'cafeflow' 
+                     WHERE CONSTRAINT_SCHEMA = DATABASE() 
                        AND CONSTRAINT_NAME = 'fk_pi_item'
                 ")->fetchColumn();
                 if ($fkRule && strtoupper($fkRule) === 'CASCADE') {

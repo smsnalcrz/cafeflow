@@ -8,8 +8,8 @@
 .seg {
   display: inline-flex;
   align-items: center;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  background: var(--parchment-mid);
+  border: 1px solid var(--line);
   border-radius: 999px;
   padding: 3px;
   gap: 2px;
@@ -18,7 +18,7 @@
 .seg button {
   border: none;
   background: transparent;
-  color: var(--text-sub);
+  color: var(--muted);
   font-size: 0.78rem;
   font-weight: 700;
   padding: 7px 14px;
@@ -29,12 +29,13 @@
 }
 
 .seg button:hover {
-  color: var(--text-main);
+  color: var(--ink);
 }
 
-.seg button.active {
+.seg button.active,
+.seg button.on {
   background: var(--caramel);
-  color: var(--espresso-dark, #1B120C);
+  color: #fff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 

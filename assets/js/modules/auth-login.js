@@ -94,7 +94,22 @@
   let cachedUsername = cfg.pendingUsername || '';
   let cachedForgotUsername = cfg.pendingResetUsername || '';
   let cachedGeneratedCodes = [];
-  const csrfToken = cfg.csrfToken || '';
+  let csrfToken = cfg.csrfToken || '';
+
+  function authPostHeaders() {
+    const h = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest'
+    };
+    if (csrfToken) h['X-CSRF-Token'] = csrfToken;
+    return h;
+  }
+
+  function syncCsrfFromResponse(data) {
+    if (data && typeof data.csrf_token === 'string' && data.csrf_token) {
+      csrfToken = data.csrf_token;
+    }
+  }
 
   function showAlert(msg, type = 'error') {
     if (!authAlert) return;
@@ -305,14 +320,13 @@
   // Handle Cancel / Back from 2FA login
   async function cancelPendingAuth() {
     try {
-      await fetch('api/auth_api.php', {
+      const res = await fetch('api/auth_api.php', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: JSON.stringify({ action: 'cancel_2fa' })
+        headers: authPostHeaders(),
+        body: JSON.stringify({ action: 'cancel_2fa', csrf_token: csrfToken })
       });
+      const data = await res.json().catch(() => null);
+      syncCsrfFromResponse(data);
     } catch (_) {}
     showLoginScreen();
   }
@@ -320,14 +334,13 @@
   // Handle Cancel / Back from Password Reset
   async function cancelPendingReset() {
     try {
-      await fetch('api/auth_api.php', {
+      const res = await fetch('api/auth_api.php', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: JSON.stringify({ action: 'cancel_reset' })
+        headers: authPostHeaders(),
+        body: JSON.stringify({ action: 'cancel_reset', csrf_token: csrfToken })
       });
+      const data = await res.json().catch(() => null);
+      syncCsrfFromResponse(data);
     } catch (_) {}
     showLoginScreen();
   }
@@ -432,19 +445,18 @@
       try {
         const res = await fetch('api/auth_api.php', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+          headers: authPostHeaders(),
           body: JSON.stringify({
             action: 'login',
             identifier: identifier,
             password: password,
-            remember_me: document.getElementById('rememberMe') ? document.getElementById('rememberMe').checked : false
+            remember_me: document.getElementById('rememberMe') ? document.getElementById('rememberMe').checked : false,
+            csrf_token: csrfToken
           })
         });
 
         const data = await res.json();
+        syncCsrfFromResponse(data);
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Invalid credentials.');
         }
@@ -480,7 +492,7 @@
       e.preventDefault();
       clearAlert();
 
-      const payload = { action: 'verify_2fa' };
+      const payload = { action: 'verify_2fa', csrf_token: csrfToken };
       if (current2faMode === 'totp') {
         const code = totpCodeInput.value.trim();
         if (!code || code.length !== 6) {
@@ -506,14 +518,12 @@
       try {
         const res = await fetch('api/auth_api.php', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+          headers: authPostHeaders(),
           body: JSON.stringify(payload)
         });
 
         const data = await res.json();
+        syncCsrfFromResponse(data);
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Invalid authentication code.');
         }
@@ -550,7 +560,8 @@
       const payload = {
         action: 'login_via_2fa',
         identifier: identifier,
-        remember_me: document.getElementById('directRememberMe') ? document.getElementById('directRememberMe').checked : false
+        remember_me: document.getElementById('directRememberMe') ? document.getElementById('directRememberMe').checked : false,
+        csrf_token: csrfToken
       };
       if (direct2faMode === 'totp') {
         const code = directTotpCodeInput.value.trim();
@@ -577,14 +588,12 @@
       try {
         const res = await fetch('api/auth_api.php', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+          headers: authPostHeaders(),
           body: JSON.stringify(payload)
         });
 
         const data = await res.json();
+        syncCsrfFromResponse(data);
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Authentication failed.');
         }
@@ -625,17 +634,16 @@
       try {
         const res = await fetch('api/auth_api.php', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+          headers: authPostHeaders(),
           body: JSON.stringify({
             action: 'forgot_password_init',
-            identifier: identifier
+            identifier: identifier,
+            csrf_token: csrfToken
           })
         });
 
         const data = await res.json();
+        syncCsrfFromResponse(data);
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Account check failed.');
         }
@@ -656,7 +664,7 @@
       e.preventDefault();
       clearAlert();
 
-      const payload = { action: 'forgot_password_verify' };
+      const payload = { action: 'forgot_password_verify', csrf_token: csrfToken };
       if (forgot2faMode === 'totp') {
         const code = forgotTotpCodeInput.value.trim();
         if (!code || code.length !== 6) {
@@ -682,14 +690,12 @@
       try {
         const res = await fetch('api/auth_api.php', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+          headers: authPostHeaders(),
           body: JSON.stringify(payload)
         });
 
         const data = await res.json();
+        syncCsrfFromResponse(data);
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Invalid authentication code.');
         }
@@ -734,18 +740,17 @@
       try {
         const res = await fetch('api/auth_api.php', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+          headers: authPostHeaders(),
           body: JSON.stringify({
             action: 'forgot_password_complete',
             new_password: newPass,
-            confirm_password: confirmPass
+            confirm_password: confirmPass,
+            csrf_token: csrfToken
           })
         });
 
         const data = await res.json();
+        syncCsrfFromResponse(data);
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Password reset failed.');
         }
@@ -924,7 +929,10 @@
     }, 350);
   }
 
-  // Resuming pending password reset on page refresh
+  // Resuming pending states on page refresh
+  if (cfg.hasPending2fa && cfg.pendingReenroll && reenrollSetupKey && reenrollSetupKey.textContent.includes('----')) {
+    showAlert('Your page was reloaded before generating your 2FA key. Click "← Back to Sign In" and re-enter your password.', 'info');
+  }
   if (cfg.hasPendingReset) {
     if (cfg.pendingResetStage === 'awaiting_new_password') {
       showForgotStage3(cfg.pendingResetUsername);

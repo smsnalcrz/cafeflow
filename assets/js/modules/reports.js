@@ -48,8 +48,6 @@ window.CafeFlow = window.CafeFlow || {};
 
     const yearlyBtn = $('#yearlyRangeBtn');
     if (yearlyBtn) yearlyBtn.hidden = !isManager;
-    const mlDropdown = $('#mlExportDropdown');
-    if (mlDropdown) mlDropdown.hidden = !isManager;
 
     $$('#rangeSeg button').forEach(b => {
       b.classList.toggle('on', b.dataset.range === reportRange);
@@ -608,8 +606,6 @@ window.CafeFlow = window.CafeFlow || {};
             borderWidth: 1,
             padding: 10,
             cornerRadius: 8,
-            borderColor: 'rgba(255,255,255,0.12)',
-            borderWidth: 1,
             callbacks: {
               label: function(c) { return '  ' + c.parsed.y + ' units sold'; }
             }
@@ -806,8 +802,6 @@ window.CafeFlow = window.CafeFlow || {};
             borderWidth: 1,
             padding: 10,
             cornerRadius: 8,
-            borderColor: 'rgba(255,255,255,0.12)',
-            borderWidth: 1,
             callbacks: {
               afterBody: function(items) {
                 var idx = items[0] ? items[0].dataIndex : 0;
@@ -2345,11 +2339,14 @@ window.CafeFlow = window.CafeFlow || {};
       trendTitle  = 'Sales Trend by Month';
     } else if (!isMultiDay && hasHourly) {
       var ds = buildHourlyDataset(r.by_hour);
-      var lastActiveHour = r.by_hour.length ? Math.max.apply(null, r.by_hour.map(function(x) { return x.hour; })) : 22;
+      var activeHours = r.by_hour.map(function(x) { return x.hour; });
+      var firstActiveHour = activeHours.length ? Math.min.apply(null, activeHours) : 6;
+      var lastActiveHour = activeHours.length ? Math.max.apply(null, activeHours) : 22;
+      var sliceStart = Math.min(6, firstActiveHour);
       var sliceEnd = Math.max(lastActiveHour + 1, 12);
-      trendLabels = Array.from({ length: sliceEnd - 6 }, function(_, i) { return formatHour(i + 6); });
-      trendTotals = ds.totals.slice(6, sliceEnd);
-      trendOrders = ds.orders.slice(6, sliceEnd);
+      trendLabels = Array.from({ length: sliceEnd - sliceStart }, function(_, i) { return formatHour(i + sliceStart); });
+      trendTotals = ds.totals.slice(sliceStart, sliceEnd);
+      trendOrders = ds.orders.slice(sliceStart, sliceEnd);
       trendTitle  = 'Sales Trend by Hour';
     } else if (isMultiDay) {
       trendLabels = r.by_day.map(function(d) { return dayLabel(d.day); }).reverse();
@@ -3201,21 +3198,6 @@ window.CafeFlow = window.CafeFlow || {};
       });
     }
 
-    // ML Export dropdown toggle & outside click dismissal
-    const exportMlBtn = $('#exportMlBtn');
-    const mlExportMenu = $('#mlExportMenu');
-    if (exportMlBtn && mlExportMenu) {
-      exportMlBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        mlExportMenu.hidden = !mlExportMenu.hidden;
-      });
-      document.addEventListener('click', (e) => {
-        if (!mlExportMenu.hidden && !e.target.closest('#mlExportDropdown')) {
-          mlExportMenu.hidden = true;
-        }
-      });
-    }
-
     // Calendar drawer toggle
     const toggleCalBtn = $('#toggleCalBtn');
     if (toggleCalBtn) {
@@ -3290,7 +3272,7 @@ window.CafeFlow = window.CafeFlow || {};
     });
 
     // Excel export from report
-    const exportExcelBtn = $('#exportExcelBtn') || $('#exportTxBtn');
+    const exportExcelBtn = $('#exportExcelBtn');
     if (exportExcelBtn) {
       exportExcelBtn.addEventListener('click', () => {
         if (reportRange === 'year') {

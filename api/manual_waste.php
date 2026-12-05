@@ -96,7 +96,11 @@ if ($quantity === null) {
 }
 
 $reqItemId = as_int($body['item_id'] ?? null, 1, 4294967295);
-$deductStock = isset($body['deduct_inventory']) ? (bool)$body['deduct_inventory'] : true;
+$deductStock = true;
+if (array_key_exists('deduct_inventory', $body)) {
+    $parsedDeduct = filter_var($body['deduct_inventory'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    $deductStock = $parsedDeduct !== null ? $parsedDeduct : (bool) $body['deduct_inventory'];
+}
 
 $pdo = db();
 $pdo->beginTransaction();

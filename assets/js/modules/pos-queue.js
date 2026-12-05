@@ -306,8 +306,6 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   function initQueueEvents() {
-    const cancelModalClose = $('#cancelOrderModalClose');
-    if (cancelModalClose) cancelModalClose.addEventListener('click', closeCancelOrderModal);
     const cancelOrderDismiss = $('#dismissCancelOrderBtn') || $('#cancelOrderDismissBtn');
     if (cancelOrderDismiss) cancelOrderDismiss.addEventListener('click', closeCancelOrderModal);
     const confirmCancelBtn = $('#confirmCancelOrderBtn');

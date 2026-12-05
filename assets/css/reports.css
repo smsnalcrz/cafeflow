@@ -9,6 +9,7 @@
    Status Badges: #2E7D5B (fresh/completed), #D9822B (low stock/degassing), #C93B3B (expired/wastage)
    ====================================================================== */
 #reportModal,
+#receiptModal,
 #reportReceiptModal,
 .sales-report-view {
   /* 60% Canvas & Cards */
@@ -57,6 +58,7 @@
 
 /* Dark mode espresso roastery styling */
 [data-theme="dark"] #reportModal,
+[data-theme="dark"] #receiptModal,
 [data-theme="dark"] #reportReceiptModal,
 [data-theme="dark"] .sales-report-view {
   /* 60% Roastery Dark Canvas & Cards */

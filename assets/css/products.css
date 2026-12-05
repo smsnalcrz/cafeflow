@@ -501,7 +501,7 @@
   font-size: 14px !important;
   border: 1.5px solid var(--line) !important;
   border-radius: var(--radius-sm) !important;
-  background: #ffffff !important;
+  background: var(--surface) !important;
   color: var(--ink);
   transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
 }
@@ -519,7 +519,7 @@
   overscroll-behavior: contain;
   border: 1.5px solid var(--line);
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--surface);
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -546,7 +546,7 @@
   padding: 10px 14px;
   border: 1.5px solid var(--line);
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--surface);
   cursor: pointer;
   user-select: none;
   transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);

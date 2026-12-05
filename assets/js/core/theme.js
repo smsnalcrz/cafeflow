@@ -106,7 +106,10 @@ window.CafeFlow = window.CafeFlow || {};
         const profileDropdown = document.getElementById('profileDropdown');
         if (profileDropdown) profileDropdown.hidden = true;
         const profileBtn = document.getElementById('profileBtn');
-        if (profileBtn) profileBtn.classList.remove('active');
+        if (profileBtn) {
+          profileBtn.classList.remove('active');
+          profileBtn.setAttribute('aria-expanded', 'false');
+        }
         toggleTheme();
       });
     }

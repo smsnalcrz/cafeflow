@@ -601,16 +601,34 @@ function is_login_rate_limited(string $ip, string $username, PDO $pdo): bool
 {
     try {
         $cutoffExpr = db_ago_expr($pdo, db_now_expr($pdo), 15, 'MINUTE');
-        $stmt = $pdo->prepare("
-            SELECT COUNT(*) 
-              FROM login_attempts 
-             WHERE (ip_address = ? OR username = ?)
-               AND success = 0 
+        $stmtIp = $pdo->prepare("
+            SELECT COUNT(*)
+              FROM login_attempts
+             WHERE ip_address = ?
+               AND success = 0
                AND attempt_time > {$cutoffExpr}
         ");
-        $stmt->execute([$ip, $username]);
-        $fails = (int) $stmt->fetchColumn();
-        return $fails >= 5;
+        $stmtIp->execute([$ip]);
+        if ((int) $stmtIp->fetchColumn() >= 5) {
+            return true;
+        }
+
+        // Only apply a cross-IP username lock at a higher distributed threshold so a
+        // remote attacker cannot lock out a legitimate cafe IP with 5 guesses.
+        if ($username !== '') {
+            $stmtUser = $pdo->prepare("
+                SELECT COUNT(*)
+                  FROM login_attempts
+                 WHERE username = ?
+                   AND success = 0
+                   AND attempt_time > {$cutoffExpr}
+            ");
+            $stmtUser->execute([$username]);
+            if ((int) $stmtUser->fetchColumn() >= 15) {
+                return true;
+            }
+        }
+        return false;
     } catch (Throwable $e) {
         error_log('[CafeFlow RateLimit] ' . $e->getMessage());
         return false;

@@ -3,7 +3,7 @@
 
 **CafeFlow** is an offline-first, single-screen Point of Sale (POS), Barista Queue, Raw Inventory Management, Staff Administration, Executive Sales Reporting, and Predictive Machine Learning system designed specifically for **DK Cafe**.
 
-Built with vanilla PHP 8, modern modular JavaScript (ES6+), Python 3 (OpenXML engine), and MySQL/MariaDB, it runs entirely on a local network via XAMPP—requiring **no internet connection, no external cloud subscriptions, and no proprietary POS hardware**.
+Built with vanilla PHP 8, modular classic deferred JavaScript (`window.CafeFlow`), pure-PHP OpenXML `.xlsx` generation (with local Python 3 fallback), and dual-driver MySQL/MariaDB & Supabase PostgreSQL support, it runs both locally on XAMPP and in cloud production on Vercel + Supabase.
 
 ---
 
@@ -24,7 +24,7 @@ Built with vanilla PHP 8, modern modular JavaScript (ES6+), Python 3 (OpenXML en
 - **Proportional Scaling**: Larger cup sizes (22oz Grande) automatically consume proportionally more raw ingredients (~1.375×) than baseline servings (16oz Tall), while 12oz servings scale by 0.75×.
 - **Automated Packaging Deductions**: Every cup sold automatically deducts its corresponding cup size (`16oz cup` or `22oz cup`), `Flat lid`, and straw upon completion.
 - **Centralized Engine (`core/recipe_engine.php`)**: All ingredient ratios, volume multipliers, and standard recipes are organized in one centralized file for easy future calibration.
-- **Atomic Completion Deductions**: Deductions occur exclusively when the barista marks an order as **Completed**, utilizing database row-level locking (`FOR UPDATE`) to ensure zero double-deductions and prevent negative balances.
+- **Atomic Checkout Reservation & Completion Finalization**: Inventory is atomically verified and reserved at checkout (`api/checkout.php`, setting `stock_deducted = 1` with row-level `FOR UPDATE` locks sorted deterministically to prevent deadlocks and negative balances); `api/complete_order.php` marks reserved orders as **Completed** cleanly (and falls back to completion-time deduction only for unreserved legacy orders), while `api/cancel_order.php` reverses unused reserved stock or logs spoilage.
 
 ### 3. Smart Per-Size Inventory Availability
 - **Independent Size Stock Checks**: If 16oz cups run out (`0 pcs`) but 22oz cups remain in stock (e.g., `500 pcs`), the beverage is **not** locked out. The card displays a `Grande only` badge and remains orderable.
@@ -105,7 +105,7 @@ Built with vanilla PHP 8, modern modular JavaScript (ES6+), Python 3 (OpenXML en
 - **Zero-Emoji Design System**: Replaced UI emojis with vector SVGs, status pills, and consistent semantic design tokens (`assets/css/variables.css`).
 
 ### 12. Modular Frontend JavaScript Architecture
-- **Zero-Dependency Modular Design**: Split across clean ES modules:
+- **Zero-Dependency Modular Design**: Split across classic deferred IIFE modules attached to `window.CafeFlow`:
   * `core/config.js`, `core/state.js`, `core/utils.js`, `core/api.js`, `core/theme.js`
   * `modules/pos-menu.js`, `modules/pos-cart.js`, `modules/pos-queue.js`, `modules/inventory.js`, `modules/products.js`, `modules/accounts.js`, `modules/reports.js`, `modules/predictive.js`, `modules/waste.js`, `modules/audit.js`, `modules/security-2fa.js`, `modules/receipt.js`, `modules/dashboard.js`, `modules/navigation.js`
   * `app.js` (orchestration and bootstrapping)

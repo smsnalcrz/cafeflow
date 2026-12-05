@@ -210,7 +210,10 @@ window.CafeFlow = window.CafeFlow || {};
     if (openSecurity2faBtn) {
       openSecurity2faBtn.addEventListener('click', () => {
         if (profileDropdown) profileDropdown.hidden = true;
-        if (profileBtn) profileBtn.classList.remove('active');
+        if (profileBtn) {
+          profileBtn.classList.remove('active');
+          profileBtn.setAttribute('aria-expanded', 'false');
+        }
         showView('security_2fa');
       });
     }
@@ -219,7 +222,10 @@ window.CafeFlow = window.CafeFlow || {};
     if (openAccountsBtn) {
       openAccountsBtn.addEventListener('click', () => {
         if (profileDropdown) profileDropdown.hidden = true;
-        if (profileBtn) profileBtn.classList.remove('active');
+        if (profileBtn) {
+          profileBtn.classList.remove('active');
+          profileBtn.setAttribute('aria-expanded', 'false');
+        }
         showView('accounts');
       });
     }
@@ -228,7 +234,10 @@ window.CafeFlow = window.CafeFlow || {};
     if (openAuditBtn) {
       openAuditBtn.addEventListener('click', () => {
         if (profileDropdown) profileDropdown.hidden = true;
-        if (profileBtn) profileBtn.classList.remove('active');
+        if (profileBtn) {
+          profileBtn.classList.remove('active');
+          profileBtn.setAttribute('aria-expanded', 'false');
+        }
         showView('audit');
       });
     }

@@ -187,10 +187,12 @@
   background: var(--cream);
   border: 1.5px solid var(--line);
 }
-#payModal {
+#payModal,
+#gcashModal,
+#cancelOrderModal {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  z-index: 110;
 }
 #payTenderedInput::-webkit-outer-spin-button,
 #payTenderedInput::-webkit-inner-spin-button {

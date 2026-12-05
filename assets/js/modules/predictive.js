@@ -217,7 +217,7 @@ window.CafeFlow = window.CafeFlow || {};
     }
     const yearBadge = $('#predYearBadge');
     if (yearBadge && _predPeriod === 'year') {
-      yearBadge.textContent = `${period.days_count || 365} Days`;
+      yearBadge.textContent = `${period.days_count ?? 365} Days`;
     }
 
     // 1. Executive Model Calibration Banner
@@ -226,11 +226,11 @@ window.CafeFlow = window.CafeFlow || {};
       h('div', { class: 'pred-alert-body' },
         h('div', { class: 'pred-alert-header' },
           h('span', { class: 'pred-alert-title', text: `${evalData.algorithm || 'Multi-Seasonal Decomposition & Trend Regression'}` }),
-          h('span', { class: 'pred-alert-tag', text: `Model Accuracy: ${evalData.accuracy_pct || 85.0}% (WAPE: ${evalData.wape_pct || 15.0}%)` })
+          h('span', { class: 'pred-alert-tag', text: `Model Accuracy: ${evalData.accuracy_pct ?? 85.0}% (WAPE: ${evalData.wape_pct ?? 15.0}%)` })
         ),
         h('p', {
           class: 'pred-alert-text',
-          text: `Calibrated from ${evalData.training_days || 365} operating days. Historical daily baseline: ${money(evalData.grand_daily_mean || 896)}. Incorporating Philippine Quincena payday effect (+${evalData.payday_lift_pct || 18.5}% on 15th & 30th), weekend footfall (+${evalData.weekend_surge_pct || 24.0}%), and recipe-linked material consumption.`
+          text: `Calibrated from ${evalData.training_days ?? 365} operating days. Historical daily baseline: ${money(evalData.grand_daily_mean ?? 896)}. Incorporating Philippine Quincena payday effect (+${evalData.payday_lift_pct ?? 18.5}% on 15th & 30th), weekend footfall (+${evalData.weekend_surge_pct ?? 24.0}%), and recipe-linked material consumption.`
         })
       )
     );
@@ -818,15 +818,15 @@ window.CafeFlow = window.CafeFlow || {};
     const grid = h('div', { class: 'pred-explain-grid' },
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '1. Hold-Out Validation' }),
-        h('p', { class: 'pred-explain-desc', text: `Chronological 30-day walk-forward hold-out test demonstrates ${evalData.accuracy_pct || 85.0}% forecasting accuracy (WAPE: ${evalData.wape_pct || 15.0}%, Mean Absolute Error: ${money(evalData.mae || 148)}).` })
+        h('p', { class: 'pred-explain-desc', text: `Chronological 30-day walk-forward hold-out test demonstrates ${evalData.accuracy_pct ?? 85.0}% forecasting accuracy (WAPE: ${evalData.wape_pct ?? 15.0}%, Mean Absolute Error: ${money(evalData.mae ?? 148)}).` })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '2. Multi-Seasonal Decomposition' }),
-        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days || 365} training days. Decomposes baseline sales (${money(evalData.grand_daily_mean || 896)}) with Day-of-Week cadence, Month-of-Year climate factors, and 60-day linear momentum.` })
+        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days ?? 365} training days. Decomposes baseline sales (${money(evalData.grand_daily_mean ?? 896)}) with Day-of-Week cadence, Month-of-Year climate factors, and 60-day linear momentum.` })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '3. Quincena Payday Effect' }),
-        h('p', { class: 'pred-explain-desc', text: `Empirical +${evalData.payday_lift_pct || 18.5}% demand surge automatically triggered on Philippine 15th and 30th/31st payroll dates, capturing bi-weekly beverage consumption spikes.` })
+        h('p', { class: 'pred-explain-desc', text: `Empirical +${evalData.payday_lift_pct ?? 18.5}% demand surge automatically triggered on Philippine 15th and 30th/31st payroll dates, capturing bi-weekly beverage consumption spikes.` })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '4. Outlier Handling' }),
