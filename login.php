@@ -470,6 +470,8 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
 
   <script>
     window.CafeFlowLoginConfig = <?= json_encode([
+      'hasPending2fa'        => (bool) $hasPending2fa,
+      'pendingReenroll'      => (bool) $pendingReenroll,
       'pendingUsername'      => $pendingUsername ?: '',
       'pendingResetUsername' => $pendingResetUsername ?: '',
       'hasPendingReset'      => (bool) $hasPendingReset,

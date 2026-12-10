@@ -63,7 +63,7 @@
     <div class="user-profile-wrap" id="userProfileWrap">
       <button type="button" class="profile-btn" id="profileBtn" aria-expanded="false" aria-haspopup="true" title="User Profile">
         <div class="profile-avatar <?= $currentRole === 'manager' ? 'role-manager' : 'role-barista' ?>" id="topbarAvatar">
-          <?= strtoupper(substr($currentUser['full_name'] ?: $currentUser['username'], 0, 1)) ?>
+          <?= htmlspecialchars(strtoupper(substr($currentUser['full_name'] ?: $currentUser['username'], 0, 1))) ?>
         </div>
         <div class="profile-meta">
           <span class="profile-name" id="topbarUserName"><?= htmlspecialchars($currentUser['full_name']) ?></span>
@@ -78,7 +78,7 @@
       <div class="profile-dropdown" id="profileDropdown" hidden>
         <div class="profile-dropdown-header">
           <div class="dropdown-avatar-lg <?= $currentRole === 'manager' ? 'role-manager' : 'role-barista' ?>">
-            <?= strtoupper(substr($currentUser['full_name'] ?: $currentUser['username'], 0, 1)) ?>
+            <?= htmlspecialchars(strtoupper(substr($currentUser['full_name'] ?: $currentUser['username'], 0, 1))) ?>
           </div>
           <div class="dropdown-user-info">
             <strong class="dropdown-fullname"><?= htmlspecialchars($currentUser['full_name']) ?></strong>
@@ -115,7 +115,7 @@
             <span>Audit Log &amp; Activity</span>
           </button>
           <?php endif; ?>
-          <a href="logout.php" class="dropdown-item danger" id="logoutLink" style="text-decoration: none;">
+          <a href="logout.php?csrf_token=<?= urlencode($csrfToken) ?>" class="dropdown-item danger" id="logoutLink" style="text-decoration: none;">
             <span class="dropdown-item-icon">
               <svg class="dropdown-svg" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
             </span>

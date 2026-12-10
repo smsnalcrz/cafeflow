@@ -39,6 +39,13 @@ try {
     $report = predictive_generate_report($pdo, $mode, $_GET);
     $report['execution_time_ms'] = round((microtime(true) - $perfStart) * 1000.0, 2);
     send_json($report);
+} catch (RuntimeException $e) {
+    send_json([
+        'success'           => false,
+        'insufficient_data' => true,
+        'code'              => 'INSUFFICIENT_DATA',
+        'error'             => $e->getMessage(),
+    ], 422);
 } catch (Throwable $e) {
     error_log('[CafeFlow Predictive API] ' . $e->getMessage());
     fail(500, 'Unable to compute predictive forecast right now. Please try again.');

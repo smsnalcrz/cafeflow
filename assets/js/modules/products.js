@@ -1048,9 +1048,7 @@ window.CafeFlow = window.CafeFlow || {};
 
         const isHot = (s.temp && s.temp.toLowerCase() === 'hot') ||
 
-                      (s.label && s.label.toLowerCase().includes('hot')) ||
-
-                      s.oz === 12 || s.code === '12oz';
+                      (s.label && s.label.toLowerCase().includes('hot'));
 
         productSheetSizes.push({
 

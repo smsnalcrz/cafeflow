@@ -7,8 +7,8 @@
 require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
 
-// RBAC: Only Baristas are permitted to access POS barista queue
-require_role('barista');
+// RBAC: Only Baristas are permitted to access POS barista queue (passive poll does not refresh idle timeout)
+require_role('barista', false);
 release_session_lock();
 
 require_method('GET');
@@ -61,6 +61,6 @@ foreach ($orders as $o) {
     ];
 }
 
-$lowStock = (int) $pdo->query('SELECT COUNT(*) FROM inventory WHERE current_stock <= restock_threshold')->fetchColumn();
+$lowStock = (int) $pdo->query('SELECT COUNT(*) FROM inventory WHERE is_active = 1 AND current_stock <= restock_threshold')->fetchColumn();
 
 send_json(['success' => true, 'orders' => $out, 'low_stock' => $lowStock]);

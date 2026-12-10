@@ -518,7 +518,8 @@ foreach ($txRows as $tx) {
 
         'change_due'     => $change,
 
-        'payment_method' => $tx['payment_method'],
+        'payment_method'   => $tx['payment_method'],
+        'reference_number' => $tx['reference_number'] ?? null,
 
         'status'         => $tx['status'],
 

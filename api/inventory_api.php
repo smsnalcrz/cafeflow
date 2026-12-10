@@ -9,6 +9,7 @@
  */
 require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
+require_once __DIR__ . '/../core/recipe_engine.php';
 
 // RBAC: Requires authenticated user (both Barista and Manager have full inventory management)
 require_login();
@@ -79,10 +80,20 @@ function duplicate_name_guard(PDOException $e): void
     }
 }
 
+function validate_inventory_unit_or_fail(string $raw): string
+{
+    $norm = normalize_inventory_unit($raw);
+    $allowed = ['g', 'kg', 'ml', 'l', 'pcs', 'shots', 'sack', 'packs', 'bottles', 'cans', 'cups', 'boxes'];
+    if (!in_array($norm, $allowed, true)) {
+        fail(422, 'Unit must be one of: g, kg, ml, L, pcs, sack, packs, bottles, cans, cups, boxes, shots.');
+    }
+    return $norm === 'l' ? 'L' : $norm;
+}
+
 switch ($action) {
     case 'add':
         $name  = required_text($d, 'name', 100, 'Name');
-        $unit  = required_text($d, 'unit', 20, 'Unit');
+        $unit  = validate_inventory_unit_or_fail(required_text($d, 'unit', 20, 'Unit'));
         $stock = as_decimal($d['stock'] ?? null, 0, MAX_AMOUNT);
         $alert = as_decimal($d['threshold'] ?? null, 0, MAX_AMOUNT);
         if ($stock === null || $alert === null) {
@@ -118,7 +129,7 @@ switch ($action) {
     case 'update':
         $id    = item_id_or_fail($d, $pdo);
         $name  = required_text($d, 'name', 100, 'Name');
-        $unit  = required_text($d, 'unit', 20, 'Unit');
+        $unit  = validate_inventory_unit_or_fail(required_text($d, 'unit', 20, 'Unit'));
         $stock = as_decimal($d['stock'] ?? null, 0, MAX_AMOUNT);
         $alert = as_decimal($d['threshold'] ?? null, 0, MAX_AMOUNT);
         if ($stock === null || $alert === null) {

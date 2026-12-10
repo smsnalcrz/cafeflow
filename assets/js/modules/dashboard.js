@@ -48,7 +48,11 @@ window.CafeFlow = window.CafeFlow || {};
         const loss = repData.waste_summary.total_income_loss_php || 0;
         const events = repData.waste_summary.events_count || 0;
         const orders = repData.waste_summary.cancelled_orders || 0;
-        wasteTodayEl.textContent = money(loss) + ' loss' + (orders > 0 ? ' (' + orders + ' cancelled)' : ' (0 waste)');
+        let detail = '0 waste';
+        if (orders > 0 && events > 0) detail = `${orders} cancelled · ${events} events`;
+        else if (orders > 0) detail = `${orders} cancelled`;
+        else if (events > 0) detail = `${events} manual event${events === 1 ? '' : 's'}`;
+        wasteTodayEl.textContent = money(loss) + ' loss (' + detail + ')';
       }
 
       // Update dashboard chart subtitle
@@ -103,7 +107,10 @@ window.CafeFlow = window.CafeFlow || {};
         }
       }
     } catch (_) {
-      // Ignore background stats refresh errors
+      const salesTodayEl = $('#mgrCardSalesToday');
+      if (salesTodayEl && salesTodayEl.textContent === 'Loading...') salesTodayEl.textContent = 'Unavailable';
+      const wasteTodayEl = $('#mgrCardWasteToday');
+      if (wasteTodayEl && wasteTodayEl.textContent === 'Loading...') wasteTodayEl.textContent = 'Unavailable';
     }
   }
 

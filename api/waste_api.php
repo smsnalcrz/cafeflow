@@ -305,11 +305,11 @@ $chartIncomeLosses = [];
 $chartWasteEvents = [];
 
 $wasteHrExpr = db_hour_expr($pdo, 'wasted_at');
-$txHrExpr = db_hour_expr($pdo, $tsCol);
+$txHrExpr = db_hour_expr($pdo, $txTimeExpr);
 $wasteMoExpr = db_month_expr($pdo, 'wasted_at');
-$txMoExpr = db_month_expr($pdo, $tsCol);
+$txMoExpr = db_month_expr($pdo, $txTimeExpr);
 $wasteDtExpr = db_date_expr($pdo, 'wasted_at');
-$txDtExpr = db_date_expr($pdo, $tsCol);
+$txDtExpr = db_date_expr($pdo, $txTimeExpr);
 
 if ($period === 'hourly') {
     // 24-hour breakdown (00:00 to 23:00)

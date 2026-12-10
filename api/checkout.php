@@ -476,9 +476,14 @@ if ($discountType === 'senior_pwd') {
     $total = round($discountedBase, 2);
     $discountReason = trim((string)($body['discount_reason'] ?? 'Promotional Discount'));
 } elseif ($discountType === 'custom_fixed') {
-    $fixedAmt = as_decimal($body['discount_amount'] ?? null, 0.01, $subtotal);
+    $maxFixed = in_array(strtolower($user['role'] ?? ''), ['manager', 'admin'], true)
+        ? $subtotal
+        : round($subtotal * 0.50, 2);
+    $fixedAmt = as_decimal($body['discount_amount'] ?? null, 0.01, max(0.01, $maxFixed));
     if ($fixedAmt === null) {
-        fail(422, 'Promotional discount amount must be greater than 0 and not exceed order subtotal.');
+        fail(422, in_array(strtolower($user['role'] ?? ''), ['manager', 'admin'], true)
+            ? 'Promotional discount amount must be greater than 0 and not exceed order subtotal.'
+            : 'Cashier fixed discount cannot exceed 50% of order subtotal without manager authorization.');
     }
     $discount = (float)$fixedAmt;
     $discountRate = $subtotal > 0 ? round(($discount / $subtotal) * 100, 2) : 0.00;

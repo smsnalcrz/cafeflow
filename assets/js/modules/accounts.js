@@ -690,6 +690,10 @@ window.CafeFlow = window.CafeFlow || {};
           if (errBox) { errBox.textContent = 'Password must be at least 6 characters.'; errBox.hidden = false; }
           return;
         }
+        if (isEdit && pass && pass.length < 6) {
+          if (errBox) { errBox.textContent = 'New password must be at least 6 characters.'; errBox.hidden = false; }
+          return;
+        }
         if (pass && pass !== confirmPass) {
           if (errBox) { errBox.textContent = 'Passwords do not match.'; errBox.hidden = false; }
           return;

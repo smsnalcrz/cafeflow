@@ -42,13 +42,31 @@ foreach ($spRows as $sp) {
 $products = [];
 $categorySet = [];
 
+// Preload active ingredients and inventory map once to avoid N+1 queries
+$ingRows = $pdo->query(
+    'SELECT pi.product_id, pi.item_id, pi.deduction_amount, i.name, i.unit_measure, i.current_stock
+       FROM product_ingredients pi
+       JOIN inventory i ON i.item_id = pi.item_id
+      WHERE i.is_active = 1'
+)->fetchAll();
+$ingsByProd = [];
+foreach ($ingRows as $ir) {
+    $ingsByProd[(int) $ir['product_id']][] = $ir;
+}
+$invStockRows = $pdo->query('SELECT item_id, current_stock, restock_threshold FROM inventory WHERE is_active = 1')->fetchAll();
+$invItemMap = [];
+foreach ($invStockRows as $isr) {
+    $invItemMap[(int) $isr['item_id']] = $isr;
+}
+
 foreach ($rows as $r) {
+    $r['preloaded_ingredients'] = $ingsByProd[(int) $r['product_id']] ?? [];
     $category = trim($r['category'] ?? '') !== '' ? trim($r['category']) : 'General';
     $categorySet[$category] = true;
 
     $pId = (int) $r['product_id'];
     $sizes = $sizesByProd[$pId] ?? [];
-    $isBeverage = !in_array(strtolower($category), ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'coffle'], true);
+    $isBeverage = !in_array(strtolower($category), ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'waffle'], true);
     $hasSizes = !empty($sizes) ? true : (bool) ((int) ($r['has_sizes'] ?? ($isBeverage ? 1 : 0)));
 
     $isCoffee = (strtolower($category) === 'coffee');
@@ -63,11 +81,12 @@ foreach ($rows as $r) {
             ];
         } else {
             $p16 = $r['price_16oz'] !== null ? (float) $r['price_16oz'] : (float) $r['price'];
-            $p22 = $r['price_22oz'] !== null ? (float) $r['price_22oz'] : ($p16 + 20.0);
             $sizes = [
                 ['code' => '16oz', 'label' => '16oz Cold', 'oz' => 16, 'temp' => 'Cold', 'price' => $p16],
-                ['code' => '22oz', 'label' => '22oz Cold', 'oz' => 22, 'temp' => 'Cold', 'price' => $p22],
             ];
+            if ($r['price_22oz'] !== null) {
+                $sizes[] = ['code' => '22oz', 'label' => '22oz Cold', 'oz' => 22, 'temp' => 'Cold', 'price' => (float) $r['price_22oz']];
+            }
         }
     }
 
@@ -84,7 +103,7 @@ foreach ($rows as $r) {
                 $s['label'] = $sCode . (!empty($s['temp']) ? ' ' . $s['temp'] : '');
             }
 
-            $sStock = evaluate_single_size_stock($r, $sCode, $pdo, null, $s['label'] ?? null);
+            $sStock = evaluate_single_size_stock($r, $sCode, $pdo, $invItemMap, $s['label'] ?? null);
             $s['stock_state'] = $sStock;
             $s['available'] = ($sStock !== 'out');
             if ($sStock === 'out') {

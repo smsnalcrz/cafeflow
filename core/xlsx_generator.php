@@ -166,8 +166,8 @@ final class XlsxWorkbookBuilder
     {
         // Strip invalid XML 1.0 control characters while preserving tabs/newlines
         $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $text) ?? '';
-        // Guard against spreadsheet formula execution on user-controlled strings
-        if ($cleaned !== '' && in_array($cleaned[0], ['=', '+', '-', '@'], true) && !is_numeric($cleaned)) {
+        // Guard against spreadsheet formula execution on user-controlled strings (including leading whitespace/tabs)
+        if ($cleaned !== '' && preg_match('/^[\p{Z}\p{Cf}\x00-\x20]*[=+@\-\t\r\n]/u', $cleaned) && !is_numeric($cleaned)) {
             $cleaned = "'" . $cleaned;
         }
         return htmlspecialchars($cleaned, ENT_XML1 | ENT_QUOTES, 'UTF-8');

@@ -7,7 +7,7 @@
       'role'       => $currentRole,
       'status'     => $currentUser['status'],
       'csrf_token' => $csrfToken
-    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
   </script>
   <script src="assets/js/vendor/chart.umd.min.js?v=<?= $ver('assets/js/vendor/chart.umd.min.js') ?>"></script>
   <script src="assets/js/core/config.js?v=<?= $ver('assets/js/core/config.js') ?>" defer></script>

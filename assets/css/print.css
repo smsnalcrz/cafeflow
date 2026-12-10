@@ -5,11 +5,13 @@
    PRINT
    ====================================================================== */
 @media print {
-  body { overflow: visible !important; height: auto !important; background: #fff !important; }
-  .topbar, .split, .sheet, .toast, #inventoryModal, #productModal, .modal-actions, .report-toolbar, .cal-drawer, .seg { display: none !important; }
-  #reportModal:not([hidden]), #predictiveModal:not([hidden]), #receiptModal:not([hidden]) { position: static !important; display: block !important; padding: 0 !important; background: transparent !important; }
-  #reportModal:not([hidden]) .modal-card, #predictiveModal:not([hidden]) .modal-card, #receiptModal:not([hidden]) .modal-card { max-width: 100% !important; height: auto !important; box-shadow: none !important; border: none !important; }
-  #reportModal:not([hidden]) .modal-body, #predictiveModal:not([hidden]) .modal-body, #receiptModal:not([hidden]) .modal-body { overflow: visible !important; padding: 0 !important; }
+  body { overflow: visible !important; height: auto !important; background: #fff !important; color: #111 !important; }
+  .topbar, .split, .sheet, .toast, #inventoryModal, #productModal, #managerDashboard, #wasteModal, #accountsModal, #auditModal, #security2faModal, #mobileOrderBar, #manualWasteModal, #cancelOrderModal, #customConfirmModal, #payModal, #gcashModal, .modal-actions, .modal-head, .report-toolbar, #reportToolbar, .cal-drawer, #reportCalDrawer, .seg, .theme-toggle-wrap, .tx-search-box, .tx-filter-pills, .filter-btn-group, .btn-step, .chart-selector-wrap, .tx-view-btn { display: none !important; }
+  body[data-print-target="receipt"] #reportModal,
+  body[data-print-target="receipt"] #predictiveModal { display: none !important; }
+  #reportModal:not([hidden]), #predictiveModal:not([hidden]), #receiptModal:not([hidden]) { position: static !important; display: block !important; padding: 0 !important; background: transparent !important; height: auto !important; overflow: visible !important; }
+  #reportModal:not([hidden]) .modal-card, #predictiveModal:not([hidden]) .modal-card, #receiptModal:not([hidden]) .modal-card { max-width: 100% !important; height: auto !important; overflow: visible !important; box-shadow: none !important; border: none !important; background: #fff !important; }
+  #reportModal:not([hidden]) .modal-body, #predictiveModal:not([hidden]) .modal-body, #receiptModal:not([hidden]) .modal-body { overflow: visible !important; height: auto !important; padding: 0 !important; }
   .stats { grid-template-columns: repeat(3, 1fr) !important; }
   .stat { border: 1px solid #ccc !important; box-shadow: none !important; }
   .stat.big { background: #2c1a0e !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -18,5 +20,17 @@
   .sales-kpi-val, .waste-kpi-val { color: #000 !important; }
   .tx-table, .waste-table { width: 100% !important; border-collapse: collapse !important; }
   .tx-table th, .tx-table td, .waste-table th, .waste-table td { border-bottom: 1px solid #ddd !important; color: #000 !important; }
-  .tx-view-btn { display: none !important; }
+  .report-banner { box-shadow: none !important; border: 1px solid #ddd !important; background: #fdfdfd !important; }
+  .report-kpi-grid { grid-template-columns: repeat(3, 1fr) !important; page-break-inside: avoid; gap: 10px !important; }
+  .report-kpi-card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
+  .chart-panel, .top-sellers-card, .breakdown-section-wrap, .report-waste-section, .tx-section { page-break-inside: avoid; box-shadow: none !important; border: 1px solid #ddd !important; background: #fff !important; margin-top: 14px !important; }
+  .tx-table-container { max-height: none !important; overflow: visible !important; border: 1px solid #ddd !important; }
+  .tx-dual-grid { grid-template-columns: 1fr 1fr !important; page-break-inside: avoid; gap: 12px !important; }
+  .tx-split-card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; color: #111 !important; page-break-inside: avoid; }
+  .tx-split-card-head { background: #f5f5f5 !important; border-bottom: 1px solid #ccc !important; }
+  .tx-split-title { color: #111 !important; }
+  .tx-split-card .tx-table-container { background: #fff !important; max-height: none !important; }
+  .tx-split-card .tx-table thead th, .tx-split-card .tx-table th { background: #eee !important; color: #333 !important; border-bottom: 1px solid #ccc !important; }
+  .tx-split-card .tx-table td { color: #111 !important; border-bottom: 1px solid #ddd !important; }
+  .table-total-row td { background: #f0f0f0 !important; }
 }

@@ -47,12 +47,14 @@ function get_python_binary(): string {
         return $resolved;
     }
 
-    $candidates = [
-        'C:\\Users\\USER\\AppData\\Local\\Programs\\Python\\Python314\\python.exe',
+    $envPython = function_exists('env_value') ? trim((string) env_value('PYTHON_BIN', '')) : '';
+    $candidates = array_values(array_filter([
+        $envPython !== '' ? $envPython : null,
+        'python3',
         'python',
         'py -3',
         'py',
-    ];
+    ]));
 
     foreach ($candidates as $cand) {
         $testCmd = (str_contains($cand, ' ') && !str_starts_with($cand, '"') ? '"' . $cand . '"' : escapeshellcmd($cand))

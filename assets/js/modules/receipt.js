@@ -52,7 +52,15 @@ window.CafeFlow = window.CafeFlow || {};
         h('span', { text: 'Date:' }), h('strong', { text: receipt.formatted_date }),
         h('span', { text: 'Time:' }), h('strong', { text: receipt.formatted_time }),
         h('span', { text: 'Status:' }), h('strong', { text: receipt.status }),
-        h('span', { text: 'Payment:' }), h('strong', { text: receipt.payment_method })
+        h('span', { text: 'Payment:' }), h('strong', { text: receipt.payment_method }),
+        receipt.reference_number ? h('span', { text: 'Ref No:' }) : null,
+        receipt.reference_number ? h('strong', { text: receipt.reference_number }) : null,
+        (receipt.discount_type && receipt.discount_type !== 'none') ? h('span', { text: 'Discount Type:' }) : null,
+        (receipt.discount_type && receipt.discount_type !== 'none') ? h('strong', { text: receipt.discount_type === 'senior_pwd' ? 'Senior / PWD (20%)' : receipt.discount_type }) : null,
+        receipt.discount_id_no ? h('span', { text: 'ID / Booklet:' }) : null,
+        receipt.discount_id_no ? h('strong', { text: receipt.discount_id_no }) : null,
+        receipt.cancellation_reason ? h('span', { text: 'Void Reason:' }) : null,
+        receipt.cancellation_reason ? h('strong', { text: receipt.cancellation_reason }) : null
       ),
       h('hr', { class: 'receipt-divider' }),
 
@@ -114,6 +122,19 @@ window.CafeFlow = window.CafeFlow || {};
    * Wire receipt modal close handlers.
    */
   function initReceiptEvents() {
+    const printReceiptBtn = $('#printReceiptBtn');
+    if (printReceiptBtn) {
+      printReceiptBtn.addEventListener('click', () => {
+        document.body.dataset.printTarget = 'receipt';
+        const cleanup = () => {
+          delete document.body.dataset.printTarget;
+          window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+      });
+    }
+
     const closeReceiptBtn = $('#closeReceiptBtn');
     if (closeReceiptBtn) {
       closeReceiptBtn.addEventListener('click', () => {

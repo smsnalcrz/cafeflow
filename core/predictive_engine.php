@@ -157,9 +157,8 @@ function predictive_calibrate_model(PDO $pdo): array
     }
     $paydayAvg = $paydayDays > 0 ? $paydaySales / $paydayDays : $grandDailyMean;
     $regularAvg = $regularDays > 0 ? $regularSales / $regularDays : $grandDailyMean;
-    $rawPaydayLift = $regularAvg > 0 ? round($paydayAvg / $regularAvg, 4) : 1.185;
-    // Domain knowledge: Philippine Quincena paydays (15th/30th) always provide a positive demand surge
-    $paydayLift = ($rawPaydayLift >= 1.05) ? $rawPaydayLift : 1.185;
+    $rawPaydayLift = ($paydayDays > 0 && $regularAvg > 0) ? round($paydayAvg / $regularAvg, 4) : 1.0;
+    $paydayLift = max(0.85, min(1.50, $rawPaydayLift));
     $paydayLiftPct = round(($paydayLift - 1.0) * 100.0, 1);
 
     // Weekday vs Weekend Average

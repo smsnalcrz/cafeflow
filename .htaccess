@@ -5,11 +5,21 @@ Options -Indexes
   Require all denied
 </FilesMatch>
 
-<FilesMatch "\.(sql|py|md|txt|docx|log|bak|jsonl)$">
+<FilesMatch "^(vercel\.json|package\.json|composer\.json)$">
   Require all denied
 </FilesMatch>
 
+<FilesMatch "\.(sql|py|md|txt|docx|log|bak|jsonl|pyc|drawio)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(\.git|core|tools|views|docs|ref_materials|cloudflare_deploy)/ - [F,L]
+  RewriteRule ^(\.git|core|tools|views|docs|documentation|exports|ref_materials|cloudflare_deploy)/ - [F,L]
 </IfModule>

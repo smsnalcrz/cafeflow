@@ -223,6 +223,7 @@ $stmt = $pdo->prepare(
             COALESCE(SUM(CASE WHEN status = 'Completed' {$mockFilterSql} THEN total_amount ELSE 0 END), 0) AS total,
             COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'Cash' {$mockFilterSql} THEN total_amount ELSE 0 END), 0) AS cash,
             COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'GCash' {$mockFilterSql} THEN total_amount ELSE 0 END), 0) AS gcash,
+            COALESCE(SUM(CASE WHEN status = 'Completed' {$mockFilterSql} THEN discount ELSE 0 END), 0) AS total_discount,
             COALESCE(SUM(CASE WHEN status = 'Pending' {$mockFilterSql} THEN 1 ELSE 0 END), 0) AS pending,
             COALESCE(SUM(CASE WHEN status = 'Cancelled' {$mockFilterSql} THEN 1 ELSE 0 END), 0) AS cancelled,
             COALESCE(SUM(CASE WHEN status = 'Voided' {$mockFilterSql} THEN 1 ELSE 0 END), 0) AS voided,
@@ -234,7 +235,17 @@ $stmt = $pdo->prepare(
       WHERE {$tsCol} >= :start AND {$tsCol} < :end"
 );
 $stmt->execute([':start' => $startStr, ':end' => $endStr]);
-$s = $stmt->fetch() ?: ['orders' => 0, 'total' => 0, 'cash' => 0, 'gcash' => 0, 'pending' => 0, 'cancelled' => 0, 'voided' => 0, 'mock_orders' => 0, 'real_orders' => 0, 'mock_total' => 0, 'real_total' => 0];
+$s = $stmt->fetch() ?: ['orders' => 0, 'total' => 0, 'cash' => 0, 'gcash' => 0, 'total_discount' => 0, 'pending' => 0, 'cancelled' => 0, 'voided' => 0, 'mock_orders' => 0, 'real_orders' => 0, 'mock_total' => 0, 'real_total' => 0];
+
+// Total items sold in SQL (unaffected by top_items LIMIT 100)
+$itemsSoldStmt = $pdo->prepare(
+    "SELECT COALESCE(SUM(ti.quantity), 0)
+       FROM transaction_items ti
+       JOIN transactions t ON t.transaction_id = ti.transaction_id
+      WHERE {$tTsCol} >= :start AND {$tTsCol} < :end AND t.status = 'Completed' {$mockFilterTql}"
+);
+$itemsSoldStmt->execute([':start' => $startStr, ':end' => $endStr]);
+$sqlItemsSold = (int) $itemsSoldStmt->fetchColumn();
 
 $mockOrders = (int) ($s['mock_orders'] ?? 0);
 $realOrders = (int) ($s['real_orders'] ?? 0);
@@ -298,7 +309,7 @@ $stmt = $pdo->prepare(
             COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'Cash'  THEN total_amount ELSE 0 END), 0) AS cash,
             COALESCE(SUM(CASE WHEN status = 'Completed' AND payment_method = 'GCash' THEN total_amount ELSE 0 END), 0) AS gcash
        FROM transactions
-      WHERE {$tsCol} >= :start AND {$tsCol} < :end {$mockFilterSql}
+      WHERE {$tsCol} >= :start AND {$tsCol} < :end AND status = 'Completed' {$mockFilterSql}
       GROUP BY sale_date
       ORDER BY sale_date DESC"
 );
@@ -367,13 +378,13 @@ $wSum = $wasteStmt->fetch() ?: [
     'total_wasted_pcs' => 0.0,
 ];
 
-// Cancelled sales income loss in this report window
+// Cancelled sales income loss in this report window (aligned with waste_api.php COALESCE(cancelled_at, timestamp))
 $cancelledLossStmt = $pdo->prepare("
     SELECT
         COUNT(transaction_id) AS cancelled_orders,
         COALESCE(SUM(total_amount), 0.00) AS income_loss_php
     FROM transactions
-    WHERE {$tsCol} >= :start AND {$tsCol} < :end
+    WHERE COALESCE(cancelled_at, {$tsCol}) >= :start AND COALESCE(cancelled_at, {$tsCol}) < :end
       AND status IN ('Cancelled', 'Voided') {$mockFilterSql}
 ");
 $cancelledLossStmt->execute([':start' => $startStr, ':end' => $endStr]);
@@ -690,7 +701,9 @@ send_json([
     'available_years' => $availableYears,
     'summary'    => [
         'orders'            => $totOrders,
+        'items_sold'        => $sqlItemsSold,
         'total'             => $totSales,
+        'total_discount'    => (float) ($s['total_discount'] ?? 0),
         'cash'              => (float) $s['cash'],
         'gcash'             => (float) $s['gcash'],
         'pending'           => (int) $s['pending'],

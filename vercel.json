@@ -14,6 +14,15 @@
   },
   "routes": [
     {
+      "src": "/(.*)",
+      "continue": true,
+      "headers": {
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin"
+      }
+    },
+    {
       "src": "^/(core|database|tools|docs|views|_api_src|cloudflare_deploy|ref_materials|To%20Do|To Do)/.*",
       "status": 403,
       "dest": "/403"

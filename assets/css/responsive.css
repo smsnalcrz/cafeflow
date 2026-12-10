@@ -142,6 +142,9 @@
 }
 
 @media (max-width: 768px) {
+  :root {
+    --topbar-h: 58px;
+  }
   .topbar {
     height: auto;
     min-height: 58px;

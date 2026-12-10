@@ -204,8 +204,23 @@ window.CafeFlow = window.CafeFlow || {};
       payable,
       discType,
       seniorId: $('#cartSeniorIdNo')?.value?.trim() || '',
-      discRate: parseFloat($('#cartDiscountRate')?.value) || 0
+      discRate: discType === 'custom_percent'
+        ? Math.max(0, Math.min(50, parseFloat($('#cartDiscountRate')?.value) || 0))
+        : 0
     };
+  }
+
+  function resetDiscountControls() {
+    const discEl = $('#cartDiscountType');
+    if (discEl) discEl.value = 'none';
+    const sWrap = $('#seniorIdWrap') || $('#cartSeniorIdRow');
+    const cWrap = $('#customPercentWrap') || $('#cartCustomRateRow');
+    if (sWrap) sWrap.hidden = true;
+    if (cWrap) cWrap.hidden = true;
+    const seniorNo = $('#cartSeniorIdNo');
+    if (seniorNo) seniorNo.value = '';
+    const customRate = $('#cartDiscountRate');
+    if (customRate) customRate.value = '10';
   }
 
   function openPayModal() {
@@ -349,6 +364,7 @@ window.CafeFlow = window.CafeFlow || {};
 
       const res = await api('checkout.php', payload);
       state.cart.clear();
+      resetDiscountControls();
       closePayModal();
       closeGcashModal();
 
@@ -356,6 +372,10 @@ window.CafeFlow = window.CafeFlow || {};
         (res.change_due && parseFloat(res.change_due) > 0 ? ` · Change: ${money(res.change_due)}` : '');
 
       toast('Order Sent to Queue', 'success', 2600, subMsg);
+
+      if (method === 'Cash' && window.CafeFlow.receipt && window.CafeFlow.receipt.viewReceipt) {
+        window.CafeFlow.receipt.viewReceipt(res.transaction_id);
+      }
 
       if (window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
         window.CafeFlow.queue.pollQueue();
@@ -378,16 +398,7 @@ window.CafeFlow = window.CafeFlow || {};
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
         state.cart.clear();
-        const discEl = $('#cartDiscountType');
-        if (discEl) discEl.value = 'none';
-        const sWrap = $('#seniorIdWrap') || $('#cartSeniorIdRow');
-        const cWrap = $('#customPercentWrap') || $('#cartCustomRateRow');
-        if (sWrap) sWrap.hidden = true;
-        if (cWrap) cWrap.hidden = true;
-        const seniorNo = $('#cartSeniorIdNo');
-        if (seniorNo) seniorNo.value = '';
-        const customRate = $('#cartDiscountRate');
-        if (customRate) customRate.value = '10';
+        resetDiscountControls();
         renderCart();
       });
     }

@@ -122,7 +122,7 @@ window.CafeFlow = window.CafeFlow || {};
         yPicker.innerHTML = '';
         const curY = now.getFullYear();
         const startY = Math.min(2025, curY);
-        for (let y = startY; y <= curY + 3; y++) {
+        for (let y = startY; y <= Math.max(curY + 3, 2035); y++) {
           const opt = document.createElement('option');
           opt.value = String(y);
           opt.textContent = `Year ${y} (Full Forecast)`;
@@ -220,17 +220,25 @@ window.CafeFlow = window.CafeFlow || {};
       yearBadge.textContent = `${period.days_count ?? 365} Days`;
     }
 
+    const accLabel = (evalData.accuracy_pct !== null && evalData.accuracy_pct !== undefined)
+      ? `Model Accuracy: ${evalData.accuracy_pct}% (WAPE: ${evalData.wape_pct ?? 'N/A'}%)`
+      : 'Model Accuracy: Insufficient hold-out data';
+    const trainDaysText = evalData.training_days !== null && evalData.training_days !== undefined ? `${evalData.training_days}` : '0';
+    const baselineText = evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined ? money(evalData.grand_daily_mean) : 'N/A';
+    const paydayText = evalData.payday_lift_pct !== null && evalData.payday_lift_pct !== undefined ? `+${evalData.payday_lift_pct}%` : 'N/A';
+    const weekendText = evalData.weekend_surge_pct !== null && evalData.weekend_surge_pct !== undefined ? `+${evalData.weekend_surge_pct}%` : 'N/A';
+
     // 1. Executive Model Calibration Banner
     const banner = h('div', { class: 'pred-alert-banner' },
       h('div', { class: 'pred-alert-icon', html: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>' }),
       h('div', { class: 'pred-alert-body' },
         h('div', { class: 'pred-alert-header' },
           h('span', { class: 'pred-alert-title', text: `${evalData.algorithm || 'Multi-Seasonal Decomposition & Trend Regression'}` }),
-          h('span', { class: 'pred-alert-tag', text: `Model Accuracy: ${evalData.accuracy_pct ?? 85.0}% (WAPE: ${evalData.wape_pct ?? 15.0}%)` })
+          h('span', { class: 'pred-alert-tag', text: accLabel })
         ),
         h('p', {
           class: 'pred-alert-text',
-          text: `Calibrated from ${evalData.training_days ?? 365} operating days. Historical daily baseline: ${money(evalData.grand_daily_mean ?? 896)}. Incorporating Philippine Quincena payday effect (+${evalData.payday_lift_pct ?? 18.5}% on 15th & 30th), weekend footfall (+${evalData.weekend_surge_pct ?? 24.0}%), and recipe-linked material consumption.`
+          text: `Calibrated from ${trainDaysText} operating days. Historical daily baseline: ${baselineText}. Incorporating Quincena payday effect (${paydayText} on 15th & 30th), weekend footfall (${weekendText}), and recipe-linked material consumption.`
         })
       )
     );
@@ -355,6 +363,23 @@ window.CafeFlow = window.CafeFlow || {};
    * ------------------------------------------------------------------ */
   function renderUnifiedChart(canvas, points) {
     if (!canvas || !window.Chart) return;
+    if (!points || points.length === 0) {
+      const wrap = canvas.parentElement;
+      if (wrap) {
+        canvas.hidden = true;
+        let emptyEl = wrap.querySelector('.pred-chart-empty');
+        if (!emptyEl) {
+          emptyEl = h('div', {
+            class: 'pred-chart-empty',
+            style: 'display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font-size:13.5px;',
+            text: 'No forecast data points available for this period.'
+          });
+          wrap.append(emptyEl);
+        }
+      }
+      return;
+    }
+    canvas.hidden = false;
     const ctx = canvas.getContext('2d');
     const colors = getPredChartColors();
 
@@ -501,7 +526,7 @@ window.CafeFlow = window.CafeFlow || {};
         ),
         h('span', { class: 'pred-peak-badge', text: 'Customer Rush' })
       ),
-      h('span', { class: 'pred-peak-highlight', text: pHour.label || '4:00 PM – 5:00 PM' }),
+      h('span', { class: 'pred-peak-highlight', text: pHour.label || 'No hourly data' }),
       h('div', { class: 'pred-peak-meta' },
         h('span', { text: `${hourPrefix} ${money(pHour.expected_sales || 0)}` }),
         pHour.expected_orders ? h('span', { style: 'color: var(--muted); font-weight: normal;', text: `(~${pHour.expected_orders} ord)` }) : null
@@ -533,13 +558,13 @@ window.CafeFlow = window.CafeFlow || {};
           h('div', { class: 'pred-peak-icon', html: '📅' }),
           h('span', { class: 'pred-peak-title', text: dayCardTitle })
         ),
-        h('span', { class: 'pred-peak-badge', text: pDay.day_name || 'Saturday' })
+        h('span', { class: 'pred-peak-badge', text: pDay.day_name || 'N/A' })
       ),
-      h('span', { class: 'pred-peak-highlight', text: pDay.label || pDay.day_name || 'Saturday' }),
+      h('span', { class: 'pred-peak-highlight', text: pDay.label || pDay.day_name || 'No day data' }),
       h('div', { class: 'pred-peak-meta' },
         h('span', { text: `Expected: ${money(pDay.expected_sales || 0)}${dayActualText}` })
       ),
-      h('p', { class: 'pred-peak-sub', text: 'Strongest weekly volume driven by weekend footfall and group social visits in Batangas.' })
+      h('p', { class: 'pred-peak-sub', text: 'Strongest weekly volume based on historical day-of-week sales distribution.' })
     );
     grid.append(dayCard);
 
@@ -557,7 +582,7 @@ window.CafeFlow = window.CafeFlow || {};
         ),
         h('span', { class: 'pred-peak-badge', text: monthCardBadge })
       ),
-      h('span', { class: 'pred-peak-highlight', text: pMonth.month_name || 'May' }),
+      h('span', { class: 'pred-peak-highlight', text: pMonth.month_name || 'No monthly data' }),
       h('div', { class: 'pred-peak-meta' },
         h('span', { text: `Expected: ${money(pMonth.expected_sales || 0)}${monthActualText}` })
       ),
@@ -818,15 +843,17 @@ window.CafeFlow = window.CafeFlow || {};
     const grid = h('div', { class: 'pred-explain-grid' },
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '1. Hold-Out Validation' }),
-        h('p', { class: 'pred-explain-desc', text: `Chronological 30-day walk-forward hold-out test demonstrates ${evalData.accuracy_pct ?? 85.0}% forecasting accuracy (WAPE: ${evalData.wape_pct ?? 15.0}%, Mean Absolute Error: ${money(evalData.mae ?? 148)}).` })
+        h('p', { class: 'pred-explain-desc', text: (evalData.accuracy_pct !== null && evalData.accuracy_pct !== undefined)
+          ? `Chronological walk-forward hold-out test demonstrates ${evalData.accuracy_pct}% forecasting accuracy (WAPE: ${evalData.wape_pct ?? 'N/A'}%, Mean Absolute Error: ${money(evalData.mae ?? 0)}).`
+          : 'Insufficient historical days for walk-forward hold-out validation.' })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '2. Multi-Seasonal Decomposition' }),
-        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days ?? 365} training days. Decomposes baseline sales (${money(evalData.grand_daily_mean ?? 896)}) with Day-of-Week cadence, Month-of-Year climate factors, and 60-day linear momentum.` })
+        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days ?? 0} training days. Decomposes baseline sales (${evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined ? money(evalData.grand_daily_mean) : 'N/A'}) with Day-of-Week cadence, Month-of-Year factors, and 60-day linear momentum.` })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '3. Quincena Payday Effect' }),
-        h('p', { class: 'pred-explain-desc', text: `Empirical +${evalData.payday_lift_pct ?? 18.5}% demand surge automatically triggered on Philippine 15th and 30th/31st payroll dates, capturing bi-weekly beverage consumption spikes.` })
+        h('p', { class: 'pred-explain-desc', text: `Measured ${evalData.payday_lift_pct !== null && evalData.payday_lift_pct !== undefined ? `+${evalData.payday_lift_pct}%` : 'N/A'} demand lift on 15th and 30th/31st payroll dates, capturing bi-weekly beverage consumption spikes.` })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '4. Outlier Handling' }),

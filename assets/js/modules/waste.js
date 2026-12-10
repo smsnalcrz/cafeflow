@@ -139,15 +139,17 @@ window.CafeFlow = window.CafeFlow || {};
     if (match) {
       if (itemIdInput) itemIdInput.value = match.item_id;
       if (unitSelect) {
+        Array.from(unitSelect.querySelectorAll('option[data-custom-unit="1"]')).forEach(o => o.remove());
         const u = match.unit_measure || 'pcs';
-        let optExists = Array.from(unitSelect.options).some(o => o.value.toLowerCase() === u.toLowerCase());
-        if (!optExists) {
-          const newOpt = document.createElement('option');
-          newOpt.value = u;
-          newOpt.textContent = u;
-          unitSelect.appendChild(newOpt);
+        let optMatch = Array.from(unitSelect.options).find(o => o.value.toLowerCase() === u.toLowerCase());
+        if (!optMatch) {
+          optMatch = document.createElement('option');
+          optMatch.value = u;
+          optMatch.textContent = u;
+          optMatch.dataset.customUnit = '1';
+          unitSelect.appendChild(optMatch);
         }
-        unitSelect.value = u;
+        unitSelect.value = optMatch.value;
       }
       if (hint) {
         const stockNum = Number(match.current_stock);
@@ -389,8 +391,9 @@ window.CafeFlow = window.CafeFlow || {};
         window.CafeFlow.inventory.loadInventory();
       }
 
-      // Refresh manager dashboard cards if manager
-      if (window.CafeFlow.dashboard && window.CafeFlow.dashboard.loadManagerDashboard) {
+      // Refresh manager dashboard cards if manager/admin
+      const uRole = window.CafeFlowUser && window.CafeFlowUser.role;
+      if ((uRole === 'manager' || uRole === 'admin') && window.CafeFlow.dashboard && window.CafeFlow.dashboard.loadManagerDashboard) {
         window.CafeFlow.dashboard.loadManagerDashboard();
       }
     } catch (err) {
@@ -960,7 +963,7 @@ window.CafeFlow = window.CafeFlow || {};
       h('option', { value: 'cancel', text: 'Cancelled Orders' }),
       h('option', { value: 'expire', text: 'Expired / Spoilage' }),
       h('option', { value: 'spill', text: 'Spill / Damage' }),
-      h('option', { value: 'burnt', text: 'Burnt / Failed Batch' }),
+      h('option', { value: 'burn', text: 'Burnt / Failed Batch' }),
       h('option', { value: 'manual', text: 'Manual Waste Entry' })
     );
 

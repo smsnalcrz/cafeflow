@@ -332,11 +332,10 @@ window.CafeFlow = window.CafeFlow || {};
         else if (reportRange === '7days') selected7DayStart = iso;
 
         else if (reportRange === 'month') {
-
           const [y, m] = iso.split('-');
-
           selectedMonth = `${y}-${m}`;
-
+        } else if (reportRange === 'year') {
+          selectedYear = parseInt(iso.slice(0, 4), 10);
         }
 
         loadReport();
@@ -481,7 +480,7 @@ window.CafeFlow = window.CafeFlow || {};
   function buildChartDefaults() {
     if (typeof Chart === 'undefined') return;
     var colors = getChartColors();
-    Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    Chart.defaults.font.family = "'Inter', system-ui, -apple-system, sans-serif";
     Chart.defaults.color = colors.muted;
   }
 
@@ -1137,7 +1136,7 @@ window.CafeFlow = window.CafeFlow || {};
         ];
       }
       var p1 = 'Cash payments reached ' + money(s.cash) + ' (' + cashPct + '%), while GCash digital transfers accounted for ' + money(s.gcash) + ' (' + gcashPct + '%).';
-      var p2 = 'Both cash drawer counts and digital settlement logs balanced with zero voided orders recorded during shift reconciliation at ' + (getPeakHour(r) ? getPeakHour(r).time : 'shift close') + '. Ensure cash drawers are locked and physical bills sorted for handover.';
+      var p2 = 'Peak register activity occurred around ' + (getPeakHour(r) ? getPeakHour(r).time : 'shift close') + '. Ensure cash drawers are locked and digital reference numbers are verified during handover.';
       return [p1, p2];
     }
 
@@ -1148,8 +1147,8 @@ window.CafeFlow = window.CafeFlow || {};
       ];
     }
     return [
-      'Tender settlement analysis reflects healthy payment diversity with Cash capturing ' + money(s.cash) + ' (' + cashPct + '%) and GCash claiming ' + money(s.gcash) + ' (' + gcashPct + '%).',
-      'The strong digital adoption rate (' + gcashPct + '%) mitigates register cash float vulnerability, curtails cash transit exposure, and speeds checkout throughput during peak order waves. Register reconciliation logs indicate disciplined POS cashier execution with zero voids or uncollected receipts.'
+      'Tender settlement analysis shows Cash capturing ' + money(s.cash) + ' (' + cashPct + '%) and GCash accounting for ' + money(s.gcash) + ' (' + gcashPct + '%).',
+      'Digital adoption (' + gcashPct + '%) reduces register cash float exposure and speeds checkout throughput during peak order waves.'
     ];
   }
 
@@ -1218,8 +1217,8 @@ window.CafeFlow = window.CafeFlow || {};
     }
     var peakInfo = peakH && peakH.total > 0 ? peakH.time + ' (' + peakH.orders + ' orders, ' + money(peakH.total) + ')' : 'the peak rush';
     return [
-      'Intra-day transaction density shows an average customer basket of ' + money(avgTicket) + ' across ' + s.orders + ' completed tickets, indicating consistent multi-item beverage and snack pairings. Peak operational throughput reached ' + peakInfo + ', representing a processing velocity of approximately 1 order every 4 minutes.',
-      'Scheduling two baristas during rush periods preserves customer satisfaction and ticket speed without overstaffing quieter hours. Target bundle incentives during mid-afternoon slumps to elevate off-peak order counts.'
+      'Intra-day transaction density shows an average customer basket of ' + money(avgTicket) + ' across ' + s.orders + ' completed tickets. Peak operational throughput reached ' + peakInfo + '.',
+      'Scheduling two baristas during rush periods preserves customer satisfaction and ticket speed without overstaffing quieter hours.'
     ];
   }
 
@@ -1245,7 +1244,7 @@ window.CafeFlow = window.CafeFlow || {};
     var bestDay = s.best_day ? (dayLabel(s.best_day.date) + ' (' + money(s.best_day.total) + ', ' + s.best_day.orders + ' orders)') : 'Weekend peaks';
     var opDays = (r.data_health && r.data_health.operating_days) || days.length;
 
-    var p1 = 'The 365-day continuous sales trajectory tracks daily demand across ' + opDays + ' active retail sessions, establishing an annual peak on ' + bestDay + '. Demand exhibits strong cyclical surges aligned with bi-weekly "Quincena" paydays (15th and 30th of each month) and weekend leisure outings, averaging 25 to 45 daily transactions during high-volume periods.';
+    var p1 = 'The annual sales trajectory tracks daily demand across ' + opDays + ' active retail sessions, with a peak on ' + bestDay + '.';
 
     var p2 = 'Intra-month fluctuations reflect weather impacts during typhoons and holiday clustering around Holy Week, All Saints\' Day, and Christmas celebrations. These daily time-series records enable DK Cafe management to audit historical cashier volume trends, minimize perishable food waste, and optimize register cash-drawer float limits.';
 
@@ -1661,7 +1660,7 @@ window.CafeFlow = window.CafeFlow || {};
         r.available_years.forEach(function(yr) {
           var opt = document.createElement('option');
           opt.value = String(yr);
-          opt.textContent = yr === 2025 ? `${yr} (Historical Test Dataset)` : String(yr);
+          opt.textContent = String(yr);
           yrPicker.appendChild(opt);
         });
       }
@@ -1974,7 +1973,7 @@ window.CafeFlow = window.CafeFlow || {};
       try {
         var txData = await api(url);
         var txCount = txData.transactions ? txData.transactions.length : 0;
-        var txTotal = txData.transactions ? txData.transactions.reduce(function(acc, t) { return acc + (t.status === 'completed' ? Number(t.total_amount) : 0); }, 0) : 0;
+        var txTotal = txData.transactions ? txData.transactions.reduce(function(acc, t) { return acc + (String(t.status || '').toLowerCase() === 'completed' ? Number(t.total_amount) : 0); }, 0) : 0;
 
         if (filter.date) {
           summaryBadge.textContent = 'Date: ' + dayLabel(filter.date) + ' (' + txCount + ' orders · ' + money(txTotal) + ')';
@@ -2123,6 +2122,7 @@ window.CafeFlow = window.CafeFlow || {};
           if (_reportWasteTrendChart) {
             _reportWasteTrendChart = destroyChart(_reportWasteTrendChart);
           }
+          const colors = getChartColors();
           const ctx = cvs.getContext('2d');
           _reportWasteTrendChart = new Chart(ctx, {
             type: 'bar',
@@ -2161,14 +2161,14 @@ window.CafeFlow = window.CafeFlow || {};
               scales: {
                 x: {
                   grid: { display: false },
-                  ticks: { font: { family: "'Inter', system-ui, sans-serif", size: 12, weight: '600' }, color: '#5a7a63' }
+                  ticks: { font: { family: "'Inter', system-ui, sans-serif", size: 12, weight: '600' }, color: colors.muted }
                 },
                 y: {
                   beginAtZero: true,
-                  grid: { color: 'rgba(22, 35, 24, 0.06)' },
+                  grid: { color: colors.grid },
                   ticks: {
                     font: { family: "'Inter', system-ui, sans-serif", size: 12 },
-                    color: '#5a7a63',
+                    color: colors.muted,
                     callback: v => '₱' + (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v)
                   }
                 }
@@ -2209,14 +2209,14 @@ window.CafeFlow = window.CafeFlow || {};
         h('div', { class: 'sales-kpi-val', text: money(totalSales) }),
         h('div', { class: 'sales-kpi-sub', text: `${totalOrders.toLocaleString()} completed customer ticket${totalOrders === 1 ? '' : 's'}` })
       ),
-      // 2. Net Sales Revenue
+      // 2. Items Sold
       h('div', { class: 'sales-kpi-card' },
         h('div', { class: 'sales-kpi-top' },
-          h('span', { class: 'sales-kpi-title', text: 'Net Realized Revenue' }),
-          h('span', { class: 'sales-kpi-badge net', text: '100% Retained' })
+          h('span', { class: 'sales-kpi-title', text: 'Items Sold' }),
+          h('span', { class: 'sales-kpi-badge net', text: 'Unit Volume' })
         ),
-        h('div', { class: 'sales-kpi-val', text: money(totalSales) }),
-        h('div', { class: 'sales-kpi-sub', text: '₱0.00 deductions · 100% net realization' })
+        h('div', { class: 'sales-kpi-val', text: Number(s.items_sold ?? (r.category_summary ? r.category_summary.total_qty : 0)).toLocaleString() }),
+        h('div', { class: 'sales-kpi-sub', text: Number(s.total_discount || 0) > 0 ? `Discounts applied: ${money(s.total_discount)}` : 'Across all completed orders' })
       ),
       // 3. Transaction Volume
       h('div', { class: 'sales-kpi-card' },
@@ -2294,7 +2294,7 @@ window.CafeFlow = window.CafeFlow || {};
         r.available_years.forEach(function(yr) {
           var opt = document.createElement('option');
           opt.value = String(yr);
-          opt.textContent = yr === 2025 ? `${yr} (Historical Test Dataset)` : String(yr);
+          opt.textContent = String(yr);
           yrPicker.appendChild(opt);
         });
       }
@@ -2870,9 +2870,11 @@ window.CafeFlow = window.CafeFlow || {};
       );
     }
 
+    const isMgrOrAdmin = window.CafeFlowUser && (window.CafeFlowUser.role === 'manager' || window.CafeFlowUser.role === 'admin');
     function renderTxRow(tx) {
       const statusClass = (tx.status || 'completed').toLowerCase();
       const displayDateTime = tx.formatted_datetime || `${tx.formatted_date || ''} ${tx.formatted_time || ''}`.trim() || tx.formatted_time || '';
+      const canVoid = isMgrOrAdmin && statusClass === 'completed' && window.CafeFlow.queue && typeof window.CafeFlow.queue.openCancelOrderModal === 'function';
       return h('tr', {},
         h('td', { class: 'tx-no', text: tx.receipt_no }),
         h('td', { class: 'tx-datetime', title: displayDateTime, text: displayDateTime }),
@@ -2886,7 +2888,15 @@ window.CafeFlow = window.CafeFlow || {};
             text: 'View Receipt',
             title: `View E-Receipt for ${tx.receipt_no}`,
             onclick: () => viewReceipt(tx.transaction_id)
-          })
+          }),
+          canVoid ? h('button', {
+            type: 'button',
+            class: 'tx-view-btn',
+            style: 'margin-left:6px; color:var(--red, #c93b3b); border-color:rgba(201,59,59,0.35);',
+            text: 'Void',
+            title: `Void Completed Order ${tx.receipt_no}`,
+            onclick: () => window.CafeFlow.queue.openCancelOrderModal(tx.transaction_id, 'Completed')
+          }) : null
         )
       );
     }
@@ -2972,7 +2982,8 @@ window.CafeFlow = window.CafeFlow || {};
 
       filtered.forEach(tx => {
         const isGCash = String(tx.payment_method || '').toLowerCase().includes('gcash');
-        const amt = Number(tx.total_amount) || 0;
+        const isCompleted = String(tx.status || '').toLowerCase() === 'completed';
+        const amt = isCompleted ? (Number(tx.total_amount) || 0) : 0;
         if (isGCash) {
           gcashList.push(tx);
           gcashTotal += amt;
@@ -3264,7 +3275,9 @@ window.CafeFlow = window.CafeFlow || {};
         }
         const syncRef = act === 'thisMonth' || act === 'lastMonth'
           ? parseIsoDate(selectedMonth + '-01')
-          : parseIsoDate(selectedDate || selected7DayStart || today);
+          : (act === 'last7'
+            ? parseIsoDate(selected7DayStart)
+            : parseIsoDate(selectedDate || selected7DayStart || today));
         calYear = syncRef.getFullYear();
         calMonth = syncRef.getMonth();
         loadReport();

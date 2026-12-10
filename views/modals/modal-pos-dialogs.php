@@ -4,6 +4,7 @@
       <div class="modal-head receipt-head">
         <h2>Official E-Receipt</h2>
         <div class="modal-actions">
+          <button type="button" class="btn primary" id="printReceiptBtn">Print Receipt</button>
           <button type="button" class="btn ghost" id="closeReceiptBtn">Close</button>
         </div>
       </div>
@@ -157,7 +158,10 @@
           <select id="manualWasteUnit" class="manual-waste-input">
             <option value="pcs">pcs</option>
             <option value="g">g</option>
+            <option value="kg">kg</option>
             <option value="ml">ml</option>
+            <option value="L">L</option>
+            <option value="sack">sack</option>
           </select>
         </div>
 

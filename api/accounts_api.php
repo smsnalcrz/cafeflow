@@ -523,14 +523,22 @@ if ($action === 'reset_2fa') {
         fail(422, 'Manager password confirmation is required to reset employee Two-Factor Authentication.');
     }
 
-    // Always re-authenticate current Manager against database hash
-    $mgrStmt = $pdo->prepare('SELECT password_hash FROM users WHERE user_id = ? LIMIT 1');
+    $clientIp = get_client_ip();
+    $mgrStmt = $pdo->prepare('SELECT username, password_hash FROM users WHERE user_id = ? LIMIT 1');
     $mgrStmt->execute([$currentUserId]);
-    $mgrHash = (string) $mgrStmt->fetchColumn();
+    $mgrRow = $mgrStmt->fetch();
+    $mgrUsername = (string) ($mgrRow['username'] ?? $currentUser['username'] ?? '');
+    $mgrHash = (string) ($mgrRow['password_hash'] ?? '');
+
+    if (is_login_rate_limited($clientIp, $mgrUsername, $pdo)) {
+        fail(429, 'Too many failed password attempts. Please wait 15 minutes before trying again.');
+    }
 
     if (!password_verify($managerPassword, $mgrHash)) {
+        record_login_attempt($clientIp, $mgrUsername, false, $pdo);
         fail(401, 'Manager password verification failed. Please enter your correct password.');
     }
+    record_login_attempt($clientIp, $mgrUsername, true, $pdo);
 
     $stmt = $pdo->prepare('SELECT user_id, username, full_name, role, status FROM users WHERE user_id = ? LIMIT 1');
     $stmt->execute([$targetId]);

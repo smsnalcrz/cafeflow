@@ -204,7 +204,7 @@ function clear_auth_cache(): void
 /**
  * Returns current authenticated user record or null if not logged in.
  */
-function current_user(bool $forceFresh = false): ?array
+function current_user(bool $forceFresh = false, bool $touchActivity = true): ?array
 {
     static $cachedUser = null;
     if ($forceFresh) {
@@ -222,7 +222,7 @@ function current_user(bool $forceFresh = false): ?array
     if (!empty($_SESSION['last_activity']) && ($now - (int)$_SESSION['last_activity']) > SESSION_IDLE_TIMEOUT) {
         $hasRememberToken = !empty($_COOKIE[REMEMBER_ME_COOKIE_NAME]);
         if ($hasRememberToken && is_device_remembered((int)$_SESSION['user_id'])) {
-            if (empty($_SESSION['last_activity']) || ($now - (int)$_SESSION['last_activity']) >= 60) {
+            if ($touchActivity && (empty($_SESSION['last_activity']) || ($now - (int)$_SESSION['last_activity']) >= 60)) {
         $_SESSION['last_activity'] = $now;
     }
         } else {
@@ -239,7 +239,7 @@ function current_user(bool $forceFresh = false): ?array
             }
         }
     }
-    if (empty($_SESSION['last_activity']) || ($now - (int)$_SESSION['last_activity']) >= 60) {
+    if ($touchActivity && (empty($_SESSION['last_activity']) || ($now - (int)$_SESSION['last_activity']) >= 60)) {
         $_SESSION['last_activity'] = $now;
     }
 
@@ -348,9 +348,9 @@ function is_api_request(): bool
  * For API requests: sends HTTP 401 with JSON error.
  * For web requests: redirects to login.php.
  */
-function require_login(): array
+function require_login(bool $touchActivity = true): array
 {
-    $user = current_user();
+    $user = current_user(false, $touchActivity);
     if (!$user) {
         if (is_api_request()) {
             send_json([
@@ -382,9 +382,9 @@ function require_login(): array
  * For API requests: sends HTTP 403 with JSON error.
  * For web requests: redirects to index.php with error notice.
  */
-function require_role(string|array $allowedRoles): array
+function require_role(string|array $allowedRoles, bool $touchActivity = true): array
 {
-    $user = require_login();
+    $user = require_login($touchActivity);
     $allowed = is_array($allowedRoles) ? array_map('strtolower', $allowedRoles) : [strtolower($allowedRoles)];
     $currentRole = strtolower($user['role'] ?? '');
 
@@ -670,7 +670,7 @@ function record_login_attempt(string $ip, string $username, bool $success, PDO $
  */
 function get_client_ip(): string
 {
-    if (is_serverless_runtime()) {
+    if (function_exists('is_trusted_proxy') ? is_trusted_proxy() : is_serverless_runtime()) {
         $candidates = [];
         if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
             $candidates[] = trim((string) $_SERVER['HTTP_X_REAL_IP']);

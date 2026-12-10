@@ -36,6 +36,10 @@ button {
 button:disabled { opacity: .4; cursor: not-allowed; }
 input, select, textarea { font-family: inherit; }
 input { font: inherit; -webkit-user-select: text; user-select: text; }
+.receipt-paper, .tx-no, .tx-table, .audit-table, .waste-table, code, pre {
+  -webkit-user-select: text;
+  user-select: text;
+}
 h2, h3 { margin: 0; }
 
 .muted { color: var(--muted); font-size: 15px; }

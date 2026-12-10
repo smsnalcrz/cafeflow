@@ -35,7 +35,16 @@
       <form class="sheet-card" id="itemForm" autocomplete="off" novalidate>
         <h3 id="sheetTitle"></h3>
         <label data-f="name">Name <input id="fName" maxlength="100" placeholder="e.g. Coffee Beans"></label>
-        <label data-f="unit">Unit <input id="fUnit" maxlength="20" placeholder="g, ml, pcs…"></label>
+        <label data-f="unit">Unit
+          <select id="fUnit">
+            <option value="g">g (grams)</option>
+            <option value="kg">kg (kilograms)</option>
+            <option value="ml">ml (milliliters)</option>
+            <option value="L">L (liters)</option>
+            <option value="pcs">pcs (pieces)</option>
+            <option value="sack">sack</option>
+          </select>
+        </label>
         <label data-f="stock"><span id="fStockLabel">Stock</span> <input id="fStock" inputmode="decimal" placeholder="0"></label>
         <label data-f="threshold">Restock alert at <input id="fThreshold" inputmode="decimal" placeholder="0"></label>
         <p class="form-error" id="sheetError" hidden></p>

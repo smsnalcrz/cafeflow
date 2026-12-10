@@ -54,11 +54,18 @@ if (!in_array($from, $views, true) || !in_array($to, $views, true) || $duration 
     send_json(['success' => false, 'error' => 'Invalid view transition or dwell time.'], 422);
 }
 
-// Enforce 2-second minimum dwell filter on tab transitions if duration_prev_ms is reported
+// Enforce 2-second minimum dwell filter and per-session rate throttle
 if ($duration < 2000) {
     echo json_encode(['success' => true, 'skipped' => 'sub_dwell_threshold']);
     exit;
 }
+$nowMs = (int) round(microtime(true) * 1000);
+$lastBeaconMs = (int) ($_SESSION['last_audit_beacon_ms'] ?? 0);
+if ($nowMs - $lastBeaconMs < 1500) {
+    echo json_encode(['success' => true, 'skipped' => 'throttled']);
+    exit;
+}
+$_SESSION['last_audit_beacon_ms'] = $nowMs;
 
 audit_log('navigation', 'tab_view', "Switched from $from to $to", 'view', $to,
     ['from_view' => $from, 'to_view' => $to, 'duration_prev_ms' => $duration], null, $user);

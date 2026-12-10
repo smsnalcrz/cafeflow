@@ -4,6 +4,41 @@
  * SQL dialect portability helpers, JSON helpers, and input validation.
  */
 
+// Lightweight .env loader (does not override existing OS/server environment variables)
+(static function (): void {
+    $envPath = dirname(__DIR__) . '/.env';
+    if (!is_file($envPath) || !is_readable($envPath)) {
+        return;
+    }
+    $lines = @file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (!is_array($lines)) {
+        return;
+    }
+    foreach ($lines as $line) {
+        $trimmed = trim($line);
+        if ($trimmed === '' || str_starts_with($trimmed, '#')) {
+            continue;
+        }
+        $eqPos = strpos($trimmed, '=');
+        if ($eqPos === false) {
+            continue;
+        }
+        $key = trim(substr($trimmed, 0, $eqPos));
+        if ($key === '' || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $key)) {
+            continue;
+        }
+        $val = trim(substr($trimmed, $eqPos + 1));
+        if (strlen($val) >= 2 && (($val[0] === '"' && $val[strlen($val) - 1] === '"') || ($val[0] === "'" && $val[strlen($val) - 1] === "'"))) {
+            $val = substr($val, 1, -1);
+        }
+        if (getenv($key) === false && !isset($_ENV[$key]) && !isset($_SERVER[$key])) {
+            $_ENV[$key] = $val;
+            $_SERVER[$key] = $val;
+            @putenv("{$key}={$val}");
+        }
+    }
+})();
+
 if (!function_exists('env_value')) {
     function env_value(string $name, ?string $default = null): ?string
     {
@@ -26,8 +61,26 @@ if (!function_exists('is_serverless_runtime')) {
     {
         return env_value('VERCEL') !== null
             || env_value('VERCEL_ENV') !== null
-            || env_value('AWS_LAMBDA_FUNCTION_NAME') !== null
-            || strtolower((string) env_value('APP_ENV', 'local')) === 'production';
+            || env_value('AWS_LAMBDA_FUNCTION_NAME') !== null;
+    }
+}
+
+if (!function_exists('is_trusted_proxy')) {
+    function is_trusted_proxy(): bool
+    {
+        if (is_serverless_runtime()) {
+            return true;
+        }
+        $trusted = trim((string) env_value('TRUSTED_PROXIES', ''));
+        if ($trusted === '') {
+            return false;
+        }
+        $remote = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        if ($remote === '') {
+            return false;
+        }
+        $allowlist = array_filter(array_map('trim', explode(',', $trusted)));
+        return in_array('*', $allowlist, true) || in_array($remote, $allowlist, true);
     }
 }
 
@@ -404,12 +457,14 @@ if (!function_exists('is_https_request')) {
         if (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443) {
             return true;
         }
-        $forwardedProto = strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
-        if ($forwardedProto === 'https' || str_starts_with($forwardedProto, 'https,')) {
-            return true;
-        }
-        if (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '')) === 'on') {
-            return true;
+        if (is_trusted_proxy()) {
+            $forwardedProto = strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+            if ($forwardedProto === 'https' || str_starts_with($forwardedProto, 'https,')) {
+                return true;
+            }
+            if (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '')) === 'on') {
+                return true;
+            }
         }
         return false;
     }

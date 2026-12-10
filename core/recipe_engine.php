@@ -250,14 +250,101 @@ const ESTIMATED_CONSUMPTION_PROFILES = [
 ];
 
 /**
- * Cached map of inventory items by lowercase name and alias.
+ * Canonicalize inventory unit strings for safe comparison and conversion.
+ */
+function normalize_inventory_unit(string $unit): string
+{
+    $u = strtolower(trim($unit));
+    return match ($u) {
+        'gm', 'gms', 'gram', 'grams' => 'g',
+        'kgs', 'kilo', 'kilos', 'kilogram', 'kilograms' => 'kg',
+        'mls', 'milliliter', 'milliliters' => 'ml',
+        'liter', 'liters', 'litre', 'litres' => 'l',
+        'pc', 'piece', 'pieces' => 'pcs',
+        'shot' => 'shots',
+        'sacks', 'bag', 'bags' => 'sack',
+        'pack' => 'packs',
+        'bottle' => 'bottles',
+        'can' => 'cans',
+        'cup' => 'cups',
+        'box' => 'boxes',
+        default => $u,
+    };
+}
+
+/**
+ * Convert an amount between compatible inventory units.
+ * Returns null if the two units belong to incompatible dimensions.
+ */
+function convert_inventory_amount(float $amount, string $fromUnit, string $toUnit, float $kgPerSack = 25.0): ?float
+{
+    $from = normalize_inventory_unit($fromUnit);
+    $to   = normalize_inventory_unit($toUnit);
+
+    if ($from === $to) {
+        return $amount;
+    }
+
+    // Mass conversions (g, kg, sack)
+    $toGrams = [
+        'g'    => 1.0,
+        'kg'   => 1000.0,
+        'sack' => max(0.1, $kgPerSack) * 1000.0,
+    ];
+    if (isset($toGrams[$from], $toGrams[$to])) {
+        return ($amount * $toGrams[$from]) / $toGrams[$to];
+    }
+
+    // Volume conversions (ml, l)
+    $toMl = [
+        'ml' => 1.0,
+        'l'  => 1000.0,
+    ];
+    if (isset($toMl[$from], $toMl[$to])) {
+        return ($amount * $toMl[$from]) / $toMl[$to];
+    }
+
+    return null;
+}
+
+/**
+ * Shared Expiry Watch classifier across inventory, dashboard, and reports.
+ * Rules: expired (< today), near (0..7 days), soon (8..30 days), ok (> 30 days), none (null).
+ */
+function classify_expiry_status(?string $expiryDate, ?DateTimeImmutable $today = null): string
+{
+    if ($expiryDate === null || trim($expiryDate) === '') {
+        return 'none';
+    }
+    try {
+        $tz = new DateTimeZone('Asia/Manila');
+        $ref = $today ?: new DateTimeImmutable('today', $tz);
+        $exp = new DateTimeImmutable(substr(trim($expiryDate), 0, 10), $tz);
+        $days = (int) $ref->diff($exp)->format('%r%a');
+        if ($days < 0) {
+            return 'expired';
+        }
+        if ($days <= 7) {
+            return 'near';
+        }
+        if ($days <= 30) {
+            return 'soon';
+        }
+        return 'ok';
+    } catch (Throwable) {
+        return 'none';
+    }
+}
+
+/**
+ * Cached map of active inventory items by lowercase name and alias.
  */
 function get_inventory_name_map(PDO $pdo): array
 {
     static $cache = null;
     if ($cache !== null) return $cache;
 
-    $rows = $pdo->query('SELECT item_id, name, unit_measure, current_stock, restock_threshold FROM inventory')->fetchAll();
+    $rows = $pdo->query('SELECT item_id, name, unit_measure, current_stock, restock_threshold FROM inventory WHERE is_active = 1')->fetchAll();
     $cache = [];
     foreach ($rows as $r) {
         $clean = strtolower(trim($r['name']));
@@ -270,10 +357,15 @@ function get_inventory_name_map(PDO $pdo): array
             $cache['coffee beans'] = $r;
         }
         if (str_contains($clean, 'matcha'))          $cache['matcha'] = $r;
-        if (str_contains($clean, 'chocolate powder'))$cache['choco powder'] = $r;
+        if (str_contains($clean, 'chocolate powder') || str_contains($clean, 'choco powder')) {
+            $cache['choco powder'] = $r;
+            $cache['chocolate powder'] = $r;
+        }
         if (str_contains($clean, 'full cream milk')) {
             $cache['milk'] = $r;
             $cache['full cream milk'] = $r;
+        } elseif ($clean === 'milk' && !isset($cache['milk'])) {
+            $cache['milk'] = $r;
         }
         if (str_contains($clean, 'croissant'))       $cache['croissant'] = $r;
         if (str_contains($clean, '12oz')) {
@@ -390,7 +482,7 @@ function calculate_product_consumption(array $product, ?string $sizeCode, int $q
             'SELECT pi.item_id, pi.deduction_amount, i.name, i.unit_measure, i.current_stock
                FROM product_ingredients pi
                JOIN inventory i ON i.item_id = pi.item_id
-              WHERE pi.product_id = ?'
+              WHERE pi.product_id = ? AND i.is_active = 1'
         );
         $st->execute([$pId]);
         $customIngs = $st->fetchAll();
@@ -577,13 +669,21 @@ function calculate_product_consumption(array $product, ?string $sizeCode, int $q
                     $amountPerServing *= $scale;
                 }
 
-                $totalAmount = round($amountPerServing * $quantity, 2);
+                $specUnit = (string) ($itemSpec['unit'] ?? $resolved['unit_measure']);
+                $invUnit  = (string) $resolved['unit_measure'];
+                $convertedPerServing = convert_inventory_amount($amountPerServing, $specUnit, $invUnit);
+                if ($convertedPerServing === null) {
+                    // Incompatible units (e.g. ml recipe vs pcs stock): skip rather than corrupting stock
+                    continue;
+                }
+
+                $totalAmount = round($convertedPerServing * $quantity, 4);
 
                 if (!isset($consumption[$rId])) {
                     $consumption[$rId] = [
                         'item_id' => $rId,
                         'name'    => $resolved['name'],
-                        'unit'    => $resolved['unit_measure'],
+                        'unit'    => $invUnit,
                         'amount'  => 0.0,
                     ];
                 }
@@ -980,35 +1080,39 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
 
     $wastedByUserId = ($userId > 0) ? $userId : null;
 
-    foreach ($items as $item) {
-        $pId = $item['product_id'] ?? null;
-        $baseName = !empty($item['base_name']) ? $item['base_name'] : ($item['product_name'] ?? 'Product');
-        $product = [
-            'product_id' => $pId,
-            'name'       => $baseName,
-            'category'   => $item['category'] ?? 'Coffee',
-        ];
-        $sizeCode = $item['size_code'] ?? null;
-        $sizeLabel = $item['size_label'] ?? null;
-        $qty = max(1, (int) ($item['quantity'] ?? 1));
+    // Prefer immutable order_ingredients snapshot if recorded at completion
+    $snapshotRows = [];
+    try {
+        $snapStmt = $pdo->prepare('SELECT item_id, item_name, unit_measure, amount_used FROM order_ingredients WHERE transaction_id = ?');
+        $snapStmt->execute([$transactionId]);
+        $snapshotRows = $snapStmt->fetchAll();
+    } catch (Throwable) {
+        $snapshotRows = [];
+    }
 
-        $cons = calculate_product_consumption($product, $sizeCode, $qty, $pdo, $sizeLabel);
+    if (!empty($snapshotRows)) {
+        $firstItem = $items[0] ?? [];
+        $firstPId = $firstItem['product_id'] ?? null;
+        $firstName = !empty($firstItem['base_name']) ? $firstItem['base_name'] : ($firstItem['product_name'] ?? 'Order Snapshot');
+        $firstSizeCode = $firstItem['size_code'] ?? null;
+        $firstSizeLabel = $firstItem['size_label'] ?? null;
+        $firstQty = max(1, (int) ($firstItem['quantity'] ?? 1));
 
-        foreach ($cons as $c) {
-            $itemId = (int) $c['item_id'];
-            $itemName = (string) $c['name'];
-            $unit = (string) $c['unit'];
-            $amount = (float) $c['amount'];
+        foreach ($snapshotRows as $sr) {
+            $itemId = (int) $sr['item_id'];
+            $itemName = (string) $sr['item_name'];
+            $unit = (string) $sr['unit_measure'];
+            $amount = (float) $sr['amount_used'];
             $costCents = estimate_ingredient_cost_cents($itemName, $unit, $amount);
             $costPhp = round($costCents / 100, 2);
 
             $insertStmt->execute([
                 $transactionId,
-                $pId,
-                $baseName,
-                $sizeCode,
-                $sizeLabel,
-                $qty,
+                $firstPId,
+                $firstName,
+                $firstSizeCode,
+                $firstSizeLabel,
+                $firstQty,
                 $itemId,
                 $itemName,
                 $unit,
@@ -1021,7 +1125,6 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
 
             $totalCostCents += $costCents;
             $totalAmountWasted += $amount;
-
             $loggedEntries[] = [
                 'item_id'            => $itemId,
                 'item_name'          => $itemName,
@@ -1029,10 +1132,66 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
                 'amount_wasted'      => $amount,
                 'cost_cents'         => $costCents,
                 'estimated_cost_php' => $costPhp,
-                'product_name'       => $baseName,
-                'size_label'         => $sizeLabel,
-                'quantity'           => $qty,
+                'product_name'       => $firstName,
+                'size_label'         => $firstSizeLabel,
+                'quantity'           => $firstQty,
             ];
+        }
+    } else {
+        foreach ($items as $item) {
+            $pId = $item['product_id'] ?? null;
+            $baseName = !empty($item['base_name']) ? $item['base_name'] : ($item['product_name'] ?? 'Product');
+            $product = [
+                'product_id' => $pId,
+                'name'       => $baseName,
+                'category'   => $item['category'] ?? 'Coffee',
+            ];
+            $sizeCode = $item['size_code'] ?? null;
+            $sizeLabel = $item['size_label'] ?? null;
+            $qty = max(1, (int) ($item['quantity'] ?? 1));
+
+            $cons = calculate_product_consumption($product, $sizeCode, $qty, $pdo, $sizeLabel);
+
+            foreach ($cons as $c) {
+                $itemId = (int) $c['item_id'];
+                $itemName = (string) $c['name'];
+                $unit = (string) $c['unit'];
+                $amount = (float) $c['amount'];
+                $costCents = estimate_ingredient_cost_cents($itemName, $unit, $amount);
+                $costPhp = round($costCents / 100, 2);
+
+                $insertStmt->execute([
+                    $transactionId,
+                    $pId,
+                    $baseName,
+                    $sizeCode,
+                    $sizeLabel,
+                    $qty,
+                    $itemId,
+                    $itemName,
+                    $unit,
+                    $amount,
+                    $costCents,
+                    $costPhp,
+                    $wastedByUserId,
+                    $reason,
+                ]);
+
+                $totalCostCents += $costCents;
+                $totalAmountWasted += $amount;
+
+                $loggedEntries[] = [
+                    'item_id'            => $itemId,
+                    'item_name'          => $itemName,
+                    'unit'               => $unit,
+                    'amount_wasted'      => $amount,
+                    'cost_cents'         => $costCents,
+                    'estimated_cost_php' => $costPhp,
+                    'product_name'       => $baseName,
+                    'size_label'         => $sizeLabel,
+                    'quantity'           => $qty,
+                ];
+            }
         }
     }
 

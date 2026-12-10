@@ -96,6 +96,9 @@ if (!$targetUser || $targetUser['status'] !== 'active') {
 // 1. Action: setup_init (Initialize 2FA Enrollment)
 // -----------------------------------------------------------------------------
 if ($action === 'setup_init') {
+    if (!empty($targetUser['two_factor_enabled']) && !$isReenrolling) {
+        fail(403, 'Two-Factor Authentication is already enabled. Verify or disable your existing 2FA before re-enrolling.');
+    }
     if (is_login_rate_limited($clientIp, (string)$targetUser['username'], $pdo)) {
         fail(429, 'Too many failed password attempts. Please wait 15 minutes before trying again.');
     }
@@ -137,6 +140,9 @@ if ($action === 'setup_init') {
 // 2. Action: setup_confirm (Verify TOTP Code and Activate 2FA)
 // -----------------------------------------------------------------------------
 if ($action === 'setup_confirm') {
+    if (!empty($targetUser['two_factor_enabled']) && !$isReenrolling) {
+        fail(403, 'Two-Factor Authentication is already enabled. Verify or disable your existing 2FA before re-enrolling.');
+    }
     if (is_2fa_rate_limited($activeUserId, $clientIp, $pdo)) {
         fail(429, 'Too many failed 2FA verification attempts. Please wait 15 minutes before trying again.');
     }

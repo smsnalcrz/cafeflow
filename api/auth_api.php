@@ -52,6 +52,7 @@ if ($method === 'GET') {
 // POST: Login, Logout (Registration Permanently Disabled)
 // -----------------------------------------------------------------------------
 require_method('POST');
+init_session();
 
 // Handle both JSON body and form-urlencoded
 $isForm = !empty($_POST) || str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'application/x-www-form-urlencoded');
@@ -61,9 +62,9 @@ $action = trim($data['action'] ?? '');
 $clientIp = get_client_ip();
 $csrfTokenInput = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
 
-// Enforce CSRF on session-bound POST actions whenever a CSRF token is active in session
+// Enforce CSRF on session-bound POST actions
 if (in_array($action, ['verify_2fa', 'cancel_2fa', 'forgot_password_verify', 'forgot_password_complete', 'cancel_reset'], true)) {
-    if (!empty($_SESSION['csrf_token']) && !validate_csrf_token($csrfTokenInput)) {
+    if ((PHP_SAPI !== 'cli' || !empty($_SESSION['csrf_token'])) && !validate_csrf_token($csrfTokenInput)) {
         fail(403, 'CSRF security token invalid or missing. Please refresh and try again.');
     }
 }
@@ -364,7 +365,7 @@ if ($action === 'register') {
 // 5. Action: Logout
 // -----------------------------------------------------------------------------
 if ($action === 'logout') {
-    if (!empty($_SESSION['user_id']) && !validate_csrf_token($csrfTokenInput)) {
+    if ((PHP_SAPI !== 'cli' || !empty($_SESSION['user_id'])) && !validate_csrf_token($csrfTokenInput)) {
         fail(403, 'CSRF security token invalid or missing. Please refresh and try again.');
     }
     clear_pending_2fa();

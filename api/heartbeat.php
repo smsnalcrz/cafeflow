@@ -11,7 +11,7 @@ require_once __DIR__ . '/../core/auth.php';
 header('Content-Type: application/json; charset=utf-8');
 require_method('POST');
 
-$user = current_user();
+$user = current_user(false, false);
 if (!$user) {
     http_response_code(401);
     echo json_encode([

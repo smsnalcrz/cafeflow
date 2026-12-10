@@ -44,22 +44,13 @@ if ($itemName === '' || strlen($itemName) > 100) {
     fail(422, 'Please enter the material or supply name (maximum 100 characters).');
 }
 
-$unit = strtolower(trim((string)($body['unit'] ?? 'pcs')));
-$validUnits = ['g', 'ml', 'pcs', 'pc', 'shots', 'shot', 'kg', 'l', 'pack', 'packs', 'bottle', 'bottles', 'can', 'cans', 'cup', 'cups', 'box', 'boxes'];
-if (!in_array($unit, $validUnits, true) && !preg_match('/^[a-z0-9\/\.\-_]{1,20}$/i', $unit)) {
-    fail(422, 'Invalid unit. Please enter a valid unit measure (e.g. g, ml, pcs, shots).');
+$unitRaw = trim((string)($body['unit'] ?? 'pcs'));
+$unit = normalize_inventory_unit($unitRaw);
+$validUnits = ['g', 'kg', 'ml', 'l', 'pcs', 'shots', 'sack', 'packs', 'bottles', 'cans', 'cups', 'boxes'];
+if (!in_array($unit, $validUnits, true)) {
+    fail(422, 'Invalid unit. Please select a valid unit measure (g, kg, ml, L, pcs, sack).');
 }
-if ($unit === 'pc') {
-    $unit = 'pcs';
-} elseif ($unit === 'shot') {
-    $unit = 'shots';
-} elseif ($unit === 'bottle') {
-    $unit = 'bottles';
-} elseif ($unit === 'can') {
-    $unit = 'cans';
-} elseif ($unit === 'pack') {
-    $unit = 'packs';
-}
+$unitDisplay = ($unit === 'l') ? 'L' : $unit;
 
 $amount = as_decimal($body['amount_wasted'] ?? null, 0.01, 999999.99);
 if ($amount === null) {
@@ -70,17 +61,6 @@ $amountFloat = (float) $amount;
 
 $costInput = as_decimal($body['cost_php'] ?? null, 0.00, 999999.99);
 $costFloat = ($costInput !== null && (float)$costInput > 0.0) ? (float)$costInput : 0.0;
-
-// Auto-estimate ingredient cost if not explicitly provided
-if ($costFloat <= 0.0) {
-    $estCents = estimate_ingredient_cost_cents($itemName, $unit, $amountFloat);
-    $costFloat = round($estCents / 100, 2);
-}
-if ($costFloat <= 0.0) {
-    $costFloat = 1.00; // Minimum fallback ₱1.00 for material loss accounting
-}
-
-$costCents = (int) round($costFloat * 100);
 
 $reason = trim((string)($body['reason'] ?? ''));
 if ($reason === '') {
@@ -113,7 +93,7 @@ try {
         $matchedItem = $invCheck->fetch();
     }
     if (!$matchedItem) {
-        $invCheck = $pdo->prepare('SELECT item_id, name, unit_measure, current_stock FROM inventory WHERE LOWER(name) = LOWER(?) LIMIT 1 FOR UPDATE');
+        $invCheck = $pdo->prepare('SELECT item_id, name, unit_measure, current_stock FROM inventory WHERE LOWER(name) = LOWER(?) AND is_active = 1 LIMIT 1 FOR UPDATE');
         $invCheck->execute([$itemName]);
         $matchedItem = $invCheck->fetch();
     }
@@ -125,33 +105,28 @@ try {
     if ($matchedItem) {
         $matchedItemId = (int) $matchedItem['item_id'];
         $itemName = $matchedItem['name'];
-        $invUnit = strtolower(trim((string)$matchedItem['unit_measure']));
-        $inputUnit = strtolower(trim((string)$unit));
-
-        // Unit compatibility and conversion safeguard (BUG-9)
-        if ($inputUnit !== $invUnit) {
-            if ($invUnit === 'g' && $inputUnit === 'kg') {
-                $amountFloat = $amountFloat * 1000.0;
-                $unit = $invUnit;
-            } elseif ($invUnit === 'kg' && $inputUnit === 'g') {
-                $amountFloat = $amountFloat / 1000.0;
-                $unit = $invUnit;
-            } elseif ($invUnit === 'ml' && in_array($inputUnit, ['l', 'liter', 'liters'], true)) {
-                $amountFloat = $amountFloat * 1000.0;
-                $unit = $invUnit;
-            } elseif (in_array($invUnit, ['l', 'liter', 'liters'], true) && $inputUnit === 'ml') {
-                $amountFloat = $amountFloat / 1000.0;
-                $unit = $invUnit;
-            } elseif ($invUnit === 'pcs' && $inputUnit === 'pc') {
-                $unit = 'pcs';
-            } elseif ($invUnit === 'shots' && $inputUnit === 'shot') {
-                $unit = 'shots';
-            } else {
-                fail(422, "Unit mismatch for supply \"$itemName\": Inventory is tracked in '$invUnit', but '$inputUnit' was entered. Please enter quantity in $invUnit.");
-            }
-        } else {
-            $unit = $matchedItem['unit_measure'];
+        $invUnit = (string) $matchedItem['unit_measure'];
+        $converted = convert_inventory_amount($amountFloat, $unit, $invUnit);
+        if ($converted === null) {
+            fail(422, "Unit mismatch for supply \"$itemName\": Inventory is tracked in '$invUnit', but '$unitDisplay' was entered. Please enter a compatible unit.");
         }
+        $amountFloat = $converted;
+        $unit = $invUnit;
+    } else {
+        $unit = $unitDisplay;
+    }
+
+    // Auto-estimate ingredient cost after canonical item name and unit resolution
+    if ($costFloat <= 0.0) {
+        $estCents = estimate_ingredient_cost_cents($itemName, $unit, $amountFloat);
+        $costFloat = round($estCents / 100, 2);
+    }
+    if ($costFloat <= 0.0) {
+        $costFloat = 1.00; // Minimum fallback ₱1.00 for material loss accounting
+    }
+    $costCents = (int) round($costFloat * 100);
+
+    if ($matchedItem) {
 
         if ($deductStock) {
             $deductStmt = $pdo->prepare('
