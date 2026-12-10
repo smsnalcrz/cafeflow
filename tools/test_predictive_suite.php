@@ -189,6 +189,20 @@ assertTest("export_excel.php enforces manager-only RBAC for type=predictive",
 assertTest("export_excel.php validates real calendar dates via checkdate",
     str_contains($exportPhp, 'checkdate('));
 
+// 10. 2026 Defense Cutoff, Partial-Month Denominator & Zero-Leakage Regression
+echo PHP_EOL . "10. Testing 2026 Defense Cutoff & Partial-Month Open Ratio..." . PHP_EOL;
+$calDec12 = predictive_calibrate_model($pdo, '2026-12-12');
+assertTest("Calibrate with as_of='2026-12-12' respects observation cutoff <= 2026-12-12",
+    ($calDec12['observation_cutoff'] ?? '') === '2026-12-12' && ($calDec12['latest_tx_date'] ?? '') <= '2026-12-12');
+assertTest("Dec 2026 partial-month open ratio uses 12 elapsed days (close to 11/12 = ~0.92, not ~0.35)",
+    ($calDec12['monthly_open_ratios'][12] ?? 0.0) >= 0.85);
+assertTest("Partial-year history (<360 calendar span days) does not claim full-year annual seasonality",
+    ($calDec12['has_full_year_history'] ?? true) === false && ($calDec12['has_yoy_data'] ?? true) === false);
+
+$defDayRep = predictive_generate_report($pdo, 'daily', ['date' => '2026-12-13', 'as_of' => '2026-12-12']);
+assertTest("Defense Day (2026-12-13) with as_of='2026-12-12' produces Expected > 0 and Actual === NULL",
+    $defDayRep['success'] === true && $defDayRep['sales_forecast']['expected_sales'] > 0 && $defDayRep['sales_forecast']['actual_sales'] === null);
+
 // Summary
 echo PHP_EOL . "======================================================================" . PHP_EOL;
 echo " Predictive Test Results: $passedTests / $totalTests Passed (" . round(($passedTests / $totalTests) * 100, 1) . "%)" . PHP_EOL;

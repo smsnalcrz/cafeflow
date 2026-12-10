@@ -169,10 +169,11 @@ cafeflow/
 │   ├── schema_migrations.php      # Idempotent MySQL schema upgrade checks (CLI / explicit migration)
 │   └── totp.php                   # RFC 6238 TOTP & AES-256-GCM 2FA secret protection
 ├── database/                      # SQL Schemas, Migrations & Dataset Seeders
-│   ├── cafeflow_mock_data_realistic.sql # Realistic 2025-2026 DK Cafe mock dataset
-│   ├── schema.sql                 # Canonical MariaDB/MySQL 16-table schema & starter seed data
-│   ├── schema_postgres.sql        # Canonical Supabase PostgreSQL 17-table schema (+ php_sessions) & RLS
-│   └── seed_dk_realistic_data.php # Generator script for realistic 2025-2026 data
+│   ├── cafeflow_mock_data_realistic.sql # Realistic 2026 DK Cafe mock dataset (Jan 1 - Dec 12)
+│   ├── cafeflow_mock_data_realistic_postgres.sql # Equivalent PostgreSQL canonical seed (Supabase)
+│   ├── schema.sql                 # Canonical MariaDB/MySQL schema & starter seed data
+│   ├── schema_postgres.sql        # Canonical Supabase PostgreSQL schema (+ php_sessions) & RLS
+│   └── seed_dk_realistic_data.php # Generator script for realistic 2026 data (--as-of / --defense-cutoff)
 ├── docs/                          # Project Documentation, Changelogs & Cloud Deployment Plans
 │   └── deployment/                # Vercel + Supabase readiness plan, checklist & maintenance
 ├── tools/                         # Operational CLI Utilities (export_postgres_seed.php) & Test Suites (12 suites)
@@ -342,7 +343,7 @@ erDiagram
    - Create a new database named `cafeflow` (Collation: `utf8mb4_unicode_ci`).
    - Click the **Import** tab, choose `database/schema.sql` from the project directory, and click **Import**.
    - *Result*: You will have a clean, initialized database with all 62 raw supplies, 42 menu products, 44 cup-size price records, 231 recipe mappings, 3 starter accounts, and 0 customer transactions.
-   - *Optional Realistic Mock Dataset (2025–2026)*: To load the calibrated mock transaction dataset for exploring Reports and Predictive Analytics, run:
+   - *Optional Realistic Mock Dataset (2026 Jan 1 – Dec 12)*: To load the calibrated mock transaction dataset for exploring Reports and Predictive Analytics, run:
      ```bash
      php tools/import_mock_sql.php
      ```

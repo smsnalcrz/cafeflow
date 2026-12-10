@@ -122,13 +122,14 @@ reportTest("inventory_api.php update action has case-insensitive duplicate check
 // 5. BUG-9: Manual Waste Unit Conversion & Safeguard
 // -----------------------------------------------------------------------------
 echo "\n--- 5. Testing BUG-9: Manual Waste Unit Conversion & Incompatibility Guard ---\n";
+require_once __DIR__ . '/../core/recipe_engine.php';
 $wasteApiCode = file_get_contents(__DIR__ . '/../api/manual_waste.php');
-reportTest("manual_waste.php converts kg to g properly (* 1000)", 
-    str_contains($wasteApiCode, '$invUnit === \'g\' && $inputUnit === \'kg\''));
-reportTest("manual_waste.php converts liters to ml properly (* 1000)", 
-    str_contains($wasteApiCode, '$invUnit === \'ml\'') && str_contains($wasteApiCode, '$amountFloat * 1000.0'));
-reportTest("manual_waste.php rejects incompatible units with 422 error", 
-    str_contains($wasteApiCode, 'Unit mismatch for supply'));
+reportTest("manual_waste.php converts kg to g properly (* 1000)",
+    str_contains($wasteApiCode, 'convert_inventory_amount') && abs((float)convert_inventory_amount(1.5, 'kg', 'g') - 1500.0) < 1e-6);
+reportTest("manual_waste.php converts liters to ml properly (* 1000)",
+    abs((float)convert_inventory_amount(2.0, 'L', 'ml') - 2000.0) < 1e-6);
+reportTest("manual_waste.php rejects incompatible units with 422 error",
+    str_contains($wasteApiCode, 'Unit mismatch for supply') && convert_inventory_amount(5.0, 'ml', 'pcs') === null);
 
 // -----------------------------------------------------------------------------
 // 6. BUG-10: Static Auth Cache Invalidation
@@ -137,7 +138,7 @@ echo "\n--- 6. Testing BUG-10: Auth Cache Invalidation ---\n";
 $authCode = file_get_contents(__DIR__ . '/../core/auth.php');
 reportTest("core/auth.php defines clear_auth_cache()", function_exists('clear_auth_cache'));
 reportTest("current_user supports forceFresh parameter", 
-    str_contains($authCode, 'function current_user(bool $forceFresh = false)'));
+    str_contains($authCode, 'function current_user(bool $forceFresh = false'));
 reportTest("login_user() clears auth cache", 
     str_contains($authCode, "function login_user") && str_contains($authCode, "clear_auth_cache();"));
 reportTest("logout_user() clears auth cache", 

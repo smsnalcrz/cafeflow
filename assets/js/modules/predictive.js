@@ -38,6 +38,27 @@ window.CafeFlow = window.CafeFlow || {};
   let _startDate7       = toIsoDate(tomorrow);
   let _targetMonth      = `${nextMonth.year}-${pad2(nextMonth.month + 1)}`;
   let _targetYear       = now.getFullYear();
+  let _availablePredYears = [now.getFullYear()];
+
+  function syncYearPickerOptions() {
+    const yPicker = $('#predYearPicker');
+    if (!yPicker) return;
+    const curY = now.getFullYear();
+    const minY = Math.min(curY, ..._availablePredYears.map(Number));
+    const endY = Math.max(curY + 3, 2035);
+    const firstOptY = yPicker.options.length > 0 ? parseInt(yPicker.options[0].value, 10) : null;
+    if (yPicker.children.length === 0 || firstOptY !== minY) {
+      yPicker.innerHTML = '';
+      for (let y = minY; y <= endY; y++) {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = `Year ${y} (Full Forecast)`;
+        yPicker.appendChild(opt);
+      }
+    }
+    if (_targetYear < minY) _targetYear = minY;
+    yPicker.value = String(_targetYear);
+  }
 
   let _activeData       = null; // Cached API response
   let _forecastChart    = null; // Unified Expected vs. Actual Chart.js instance
@@ -116,21 +137,7 @@ window.CafeFlow = window.CafeFlow || {};
     const mPicker = $('#predMonthPicker');
     if (mPicker && mPicker.value !== _targetMonth) mPicker.value = _targetMonth;
 
-    const yPicker = $('#predYearPicker');
-    if (yPicker) {
-      if (yPicker.children.length === 0) {
-        yPicker.innerHTML = '';
-        const curY = now.getFullYear();
-        const startY = Math.min(2025, curY);
-        for (let y = startY; y <= Math.max(curY + 3, 2035); y++) {
-          const opt = document.createElement('option');
-          opt.value = String(y);
-          opt.textContent = `Year ${y} (Full Forecast)`;
-          yPicker.appendChild(opt);
-        }
-      }
-      yPicker.value = String(_targetYear);
-    }
+    syncYearPickerOptions();
 
     // Update active tab button in #predPeriodSeg
     $$('#predPeriodSeg button').forEach(btn => {
@@ -190,6 +197,10 @@ window.CafeFlow = window.CafeFlow || {};
     const prods = data.products_sold || {};
     const mats = data.materials_consumed || {};
     const evalData = data.model_evaluation || {};
+    if (Array.isArray(evalData.available_years) && evalData.available_years.length) {
+      _availablePredYears = evalData.available_years;
+      syncYearPickerOptions();
+    }
 
     // Update toolbar status & picker badges
     const statusEl = $('#predStatusPeriod');
@@ -851,7 +862,7 @@ window.CafeFlow = window.CafeFlow || {};
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '2. Multi-Seasonal Decomposition' }),
-        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days ?? 0} training days. Decomposes baseline sales (${evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined ? money(evalData.grand_daily_mean) : 'N/A'}) with Day-of-Week cadence, Month-of-Year factors, and 60-day linear momentum.` })
+        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days ?? 0} training days${evalData.has_full_year_history === false ? ' (partial-year history — multi-year annual seasonality not yet established)' : ''}. Decomposes baseline sales (${evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined ? money(evalData.grand_daily_mean) : 'N/A'}) with Day-of-Week cadence, Month-of-Year factors, and 60-day linear momentum.` })
       ),
       h('div', { class: 'pred-explain-card' },
         h('span', { class: 'pred-explain-title', text: '3. Quincena Payday Effect' }),
@@ -894,7 +905,9 @@ window.CafeFlow = window.CafeFlow || {};
           const p = addMonths(y, m - 1, -1);
           _targetMonth = `${p.year}-${pad2(p.month + 1)}`;
         } else if (_predPeriod === 'year') {
-          _targetYear = Math.max(2025, _targetYear - 1);
+          const yPicker = $('#predYearPicker');
+          const minY = (yPicker && yPicker.options.length > 0) ? parseInt(yPicker.options[0].value, 10) : (new Date()).getFullYear();
+          _targetYear = Math.max(minY, _targetYear - 1);
         }
         loadPredictiveView();
       });

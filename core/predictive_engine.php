@@ -17,27 +17,32 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/recipe_engine.php';
 
 /**
- * 1. Model Calibration: Multi-Seasonal Decomposition & Validation
+ * 1. Model Calibration: Multi-Seasonal Decomposition & Walk-Forward Validation
  */
-function predictive_calibrate_model(PDO $pdo): array
+function predictive_calibrate_model(PDO $pdo, ?string $cutoffDate = null): array
 {
     $tz = new DateTimeZone('Asia/Manila');
     $now = new DateTimeImmutable('now', $tz);
+    $effectiveCutoff = ($cutoffDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $cutoffDate))
+        ? $cutoffDate
+        : $now->format('Y-m-d');
+    $cutoffEndTs = $effectiveCutoff . ' 23:59:59';
 
     $tsCol = db_qi($pdo, 'timestamp');
     $txDateExpr = db_date_expr($pdo, $tsCol);
 
-    // Aggregate completed transactions by calendar date
-    $stmt = $pdo->query("
+    // Aggregate completed transactions strictly up to observation cutoff
+    $stmt = $pdo->prepare("
         SELECT {$txDateExpr} AS tx_date,
                COUNT(*) AS orders,
                SUM(total_amount) AS total_sales,
                AVG(total_amount) AS aov
           FROM transactions
-         WHERE status = 'Completed' AND total_amount > 0
+         WHERE status = 'Completed' AND total_amount > 0 AND {$tsCol} <= ?
          GROUP BY tx_date
          ORDER BY tx_date ASC
     ");
+    $stmt->execute([$cutoffEndTs]);
     $rawHistoricalDays = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rawHistoricalDays as &$rawDay) {
         $dtDay = new DateTimeImmutable((string) $rawDay['tx_date'], $tz);
@@ -177,8 +182,48 @@ function predictive_calibrate_model(PDO $pdo): array
     $weekendAvg = $weekendDays > 0 ? $weekendSales / $weekendDays : $grandDailyMean;
     $weekendSurgePct = $weekdayAvg > 0 ? round((($weekendAvg / $weekdayAvg) - 1.0) * 100.0, 1) : 0.0;
 
-    // Chronological holdout evaluation (last 30 days without data leakage)
-    $holdoutDays = array_slice($cleanHistoricalDays, -30);
+    // Out-of-sample chronological walk-forward holdout evaluation (no future-data leakage)
+    $holdoutLen = ($nDays >= 28) ? min(30, intdiv($nDays, 4)) : max(1, intdiv($nDays, 3));
+    $trainDays = array_slice($cleanHistoricalDays, 0, max(1, $nDays - $holdoutLen));
+    $holdoutDays = array_slice($cleanHistoricalDays, -$holdoutLen);
+
+    $trainSalesSum = (float) array_sum(array_column($trainDays, 'total_sales'));
+    $trainMean = $trainSalesSum / max(1, count($trainDays));
+    $trainDowSums = array_fill(0, 7, ['sales' => 0.0, 'days' => 0]);
+    $trainMoySums = array_fill(1, 12, ['sales' => 0.0, 'days' => 0]);
+    $trainPdSales = 0.0; $trainPdDays = 0;
+    $trainRegSales = 0.0; $trainRegDays = 0;
+    foreach ($trainDays as $td) {
+        $tw = (int) $td['dow'];
+        $tm = (int) $td['moy'];
+        $tdom = (int) $td['dom'];
+        $ts = (float) $td['total_sales'];
+        $trainDowSums[$tw]['sales'] += $ts;
+        $trainDowSums[$tw]['days']++;
+        $trainMoySums[$tm]['sales'] += $ts;
+        $trainMoySums[$tm]['days']++;
+        if (in_array($tdom, [15, 30, 31], true)) {
+            $trainPdSales += $ts;
+            $trainPdDays++;
+        } else {
+            $trainRegSales += $ts;
+            $trainRegDays++;
+        }
+    }
+    $trainDowF = [];
+    for ($i = 0; $i < 7; $i++) {
+        $a = $trainDowSums[$i]['days'] > 0 ? $trainDowSums[$i]['sales'] / $trainDowSums[$i]['days'] : $trainMean;
+        $trainDowF[$i] = $a / max(1.0, $trainMean);
+    }
+    $trainMoyF = [];
+    for ($m = 1; $m <= 12; $m++) {
+        $a = $trainMoySums[$m]['days'] > 0 ? $trainMoySums[$m]['sales'] / $trainMoySums[$m]['days'] : $trainMean;
+        $trainMoyF[$m] = $a / max(1.0, $trainMean);
+    }
+    $trainPdAvg = $trainPdDays > 0 ? $trainPdSales / $trainPdDays : $trainMean;
+    $trainRegAvg = $trainRegDays > 0 ? $trainRegSales / $trainRegDays : $trainMean;
+    $trainPdLift = ($trainPdDays > 0 && $trainRegAvg > 0) ? max(0.85, min(1.50, $trainPdAvg / $trainRegAvg)) : 1.0;
+
     $errSum = 0.0; $actSum = 0.0; $rmseSum = 0.0;
     foreach ($holdoutDays as $hd) {
         $act = (float) $hd['total_sales'];
@@ -187,8 +232,8 @@ function predictive_calibrate_model(PDO $pdo): array
         $dom = (int) $hd['dom'];
         $isPd = in_array($dom, [15, 30, 31], true);
 
-        $pr = $grandDailyMean * ($dowFactors[$w] ?? 1.0) * ($moyFactors[$m] ?? 1.0);
-        if ($isPd) { $pr *= $paydayLift; }
+        $pr = $trainMean * ($trainDowF[$w] ?? 1.0) * ($trainMoyF[$m] ?? 1.0);
+        if ($isPd) { $pr *= $trainPdLift; }
 
         $err = abs($act - $pr);
         $errSum += $err;
@@ -197,19 +242,20 @@ function predictive_calibrate_model(PDO $pdo): array
     }
     $nEval = max(1, count($holdoutDays));
     $evalMae = round($errSum / $nEval, 2);
-    $evalWape = $actSum > 0 ? round(($errSum / $actSum) * 100.0, 1) : 14.5;
+    $evalWape = $actSum > 0 ? round(($errSum / $actSum) * 100.0, 1) : 0.0;
     $evalRmse = round(sqrt($rmseSum / $nEval), 2);
-    $evalAccuracy = round(max(50.0, 100.0 - $evalWape), 1);
+    $evalAccuracy = round(max(0.0, 100.0 - $evalWape), 1);
 
-    // Hourly rush distribution weights (from actual completed transactions)
+    // Hourly rush distribution weights (from actual completed transactions up to cutoff)
     $hrExpr = db_hour_expr($pdo, $tsCol);
-    $hourStmt = $pdo->query("
+    $hourStmt = $pdo->prepare("
         SELECT {$hrExpr} as hr, COUNT(*) as cnt, SUM(total_amount) as sales
           FROM transactions
-         WHERE status = 'Completed'
+         WHERE status = 'Completed' AND {$tsCol} <= ?
          GROUP BY hr
          ORDER BY hr ASC
     ");
+    $hourStmt->execute([$cutoffEndTs]);
     $hourRows = $hourStmt->fetchAll(PDO::FETCH_ASSOC);
     $totalHourlySales = (float) array_sum(array_column($hourRows, 'sales'));
     $hourlyWeights = [];
@@ -226,8 +272,9 @@ function predictive_calibrate_model(PDO $pdo): array
         foreach ($hourlyWeights as $h => $val) { $hourlyWeights[$h] = $val / $wSum; }
     }
 
-    // Historical product sales distribution
-    $prodStmt = $pdo->query("
+    // Historical product sales distribution (bounded by observation cutoff)
+    $tTsCol = 't.' . $tsCol;
+    $prodStmt = $pdo->prepare("
         SELECT p.product_id,
                p.name,
                p.category,
@@ -237,25 +284,27 @@ function predictive_calibrate_model(PDO $pdo): array
           FROM transaction_items ti
           JOIN transactions t ON ti.transaction_id = t.transaction_id
           LEFT JOIN menu_products p ON ti.product_id = p.product_id
-         WHERE t.status = 'Completed' AND p.name IS NOT NULL
+         WHERE t.status = 'Completed' AND p.name IS NOT NULL AND {$tTsCol} <= ?
          GROUP BY p.product_id, p.name, p.category, p.price
          ORDER BY total_units_sold DESC
     ");
+    $prodStmt->execute([$cutoffEndTs]);
     $allProdSales = $prodStmt->fetchAll(PDO::FETCH_ASSOC);
     $totalUnitsAll = (int) array_sum(array_column($allProdSales, 'total_units_sold'));
     $basketRatio = $totalOrdersAll > 0 ? ($totalUnitsAll / $totalOrdersAll) : 1.33;
 
     // Preload historical cup-size distribution per product so recipe burn reflects Hot (12oz) & Grande (22oz) orders
-    $sizeDistStmt = $pdo->query("
+    $sizeDistStmt = $pdo->prepare("
         SELECT ti.product_id,
                ti.size_code,
                ti.size_label,
                SUM(ti.quantity) AS qty
           FROM transaction_items ti
           JOIN transactions t ON t.transaction_id = ti.transaction_id
-         WHERE t.status = 'Completed' AND ti.product_id IS NOT NULL
+         WHERE t.status = 'Completed' AND ti.product_id IS NOT NULL AND {$tTsCol} <= ?
          GROUP BY ti.product_id, ti.size_code, ti.size_label
     ");
+    $sizeDistStmt->execute([$cutoffEndTs]);
     $prodSizeMix = [];
     foreach ($sizeDistStmt->fetchAll(PDO::FETCH_ASSOC) as $sr) {
         $pid = (int) $sr['product_id'];
@@ -285,19 +334,30 @@ function predictive_calibrate_model(PDO $pdo): array
     $operatingRatio = max(0.65, min(1.0, round($nDaysRaw / $calendarSpanDays, 4)));
 
     $monthYearSeen = [];
+    $yearsSeenMap = [(int) $now->format('Y') => true];
     foreach ($rawHistoricalDays as $d) {
         $ym = substr($d['tx_date'], 0, 7);
         $monthYearSeen[$ym] = ($monthYearSeen[$ym] ?? 0) + 1;
+        $yearsSeenMap[(int) substr($d['tx_date'], 0, 4)] = true;
     }
+    $availableYears = array_keys($yearsSeenMap);
+    sort($availableYears);
+
+    $cutoffYm = substr($effectiveCutoff, 0, 7);
+    $cutoffDayNum = (int) substr($effectiveCutoff, 8, 2);
     $moyOpenBuckets = array_fill(1, 12, []);
     foreach ($monthYearSeen as $ym => $openCnt) {
         $dtM = DateTimeImmutable::createFromFormat('!Y-m', $ym, $tz);
         if ($dtM) {
             $mNum = (int) $dtM->format('n');
-            $daysInM = (int) $dtM->format('t');
+            // For a partial boundary month (e.g. Dec 1..12 up to cutoff), use elapsed days rather than full 31 days
+            $daysInM = ($ym === $cutoffYm)
+                ? max(1, min((int) $dtM->format('t'), $cutoffDayNum))
+                : (int) $dtM->format('t');
             $moyOpenBuckets[$mNum][] = min(1.0, $openCnt / max(1, $daysInM));
         }
     }
+    $hasFullYearHistory = ($calendarSpanDays >= 360);
     $monthlyOpenRatios = [];
     for ($m = 1; $m <= 12; $m++) {
         $b = $moyOpenBuckets[$m];
@@ -357,8 +417,13 @@ function predictive_calibrate_model(PDO $pdo): array
         'total_orders_all'       => $totalOrdersAll,
         'basket_ratio'           => $basketRatio,
         'macro_category_shares'  => $macroCategoryShares,
-        'training_days'          => $nDays,
-        'latest_tx_date'         => $rawHistoricalDays[$nDaysRaw - 1]['tx_date'],
+        'training_days'         => $nDays,
+        'calendar_span_days'    => $calendarSpanDays,
+        'has_full_year_history' => $hasFullYearHistory,
+        'has_yoy_data'          => count(array_filter($yearsSeenMap, fn($_, $y) => $y < (int) substr($effectiveCutoff, 0, 4), ARRAY_FILTER_USE_BOTH)) > 0,
+        'available_years'       => $availableYears,
+        'observation_cutoff'    => $effectiveCutoff,
+        'latest_tx_date'        => $rawHistoricalDays[$nDaysRaw - 1]['tx_date'],
         'eval_metrics'           => [
             'mae'          => $evalMae,
             'wape_pct'     => $evalWape,
@@ -972,9 +1037,12 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
     $curHour = (int) $now->format('G');
     $curMonthStr = $now->format('Y-m');
 
-    $cal = predictive_calibrate_model($pdo);
-    $latestRecordedDate = (string) ($cal['latest_tx_date'] ?? $todayStr);
-    $actualCutoffStr    = ($latestRecordedDate > $todayStr) ? $latestRecordedDate : $todayStr;
+    $rawAsOf = trim((string) ($params['as_of'] ?? $params['cutoff_date'] ?? ''));
+    $dtAsOf = $rawAsOf !== '' ? DateTimeImmutable::createFromFormat('!Y-m-d', $rawAsOf, $tz) : false;
+    $cutoffDate = ($dtAsOf && $dtAsOf->format('Y-m-d') === $rawAsOf) ? $rawAsOf : $now->format('Y-m-d');
+
+    $cal = predictive_calibrate_model($pdo, $cutoffDate);
+    $actualCutoffStr    = $cutoffDate;
     $actualCutoffMonth  = substr($actualCutoffStr, 0, 7);
 
     // -------------------------------------------------------------
@@ -1127,8 +1195,12 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 'training_days'    => $cal['training_days'],
                 'grand_daily_mean' => round($cal['grand_daily_mean'], 2),
                 'grand_aov'        => round($cal['grand_aov'], 2),
-                'payday_lift_pct'  => $cal['payday_lift_pct'],
-                'weekend_surge_pct'=> $cal['weekend_surge_pct'],
+                'payday_lift_pct'      => $cal['payday_lift_pct'],
+                'weekend_surge_pct'    => $cal['weekend_surge_pct'],
+                'has_full_year_history'=> $cal['has_full_year_history'],
+                'has_yoy_data'         => $cal['has_yoy_data'],
+                'available_years'      => $cal['available_years'],
+                'observation_cutoff'   => $cal['observation_cutoff'],
             ]),
             'season_info'         => predictive_classify_season((int)$dtTarget->format('n')),
         ]);
@@ -1262,8 +1334,12 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 'training_days'    => $cal['training_days'],
                 'grand_daily_mean' => round($cal['grand_daily_mean'], 2),
                 'grand_aov'        => round($cal['grand_aov'], 2),
-                'payday_lift_pct'  => $cal['payday_lift_pct'],
-                'weekend_surge_pct'=> $cal['weekend_surge_pct'],
+                'payday_lift_pct'      => $cal['payday_lift_pct'],
+                'weekend_surge_pct'    => $cal['weekend_surge_pct'],
+                'has_full_year_history'=> $cal['has_full_year_history'],
+                'has_yoy_data'         => $cal['has_yoy_data'],
+                'available_years'      => $cal['available_years'],
+                'observation_cutoff'   => $cal['observation_cutoff'],
             ]),
             'season_info'         => predictive_classify_season((int)$dtStart->format('n')),
         ]);
@@ -1405,8 +1481,12 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 'training_days'    => $cal['training_days'],
                 'grand_daily_mean' => round($cal['grand_daily_mean'], 2),
                 'grand_aov'        => round($cal['grand_aov'], 2),
-                'payday_lift_pct'  => $cal['payday_lift_pct'],
-                'weekend_surge_pct'=> $cal['weekend_surge_pct'],
+                'payday_lift_pct'      => $cal['payday_lift_pct'],
+                'weekend_surge_pct'    => $cal['weekend_surge_pct'],
+                'has_full_year_history'=> $cal['has_full_year_history'],
+                'has_yoy_data'         => $cal['has_yoy_data'],
+                'available_years'      => $cal['available_years'],
+                'observation_cutoff'   => $cal['observation_cutoff'],
             ]),
             'season_info'         => predictive_classify_season((int)$dtMonth->format('n')),
         ]);

@@ -381,6 +381,22 @@ echo "\n";
 // =============================================================================
 echo "--- 4. Testing 2FA Enrollment, Confirmation & Lifecycle ---\n";
 
+// 4.0 Verify security guard: active 2FA cannot be silently overwritten without re-enrollment flag/disable
+$resOverwriteBlocked = runSubPhp('
+$_SERVER["REQUEST_METHOD"] = "POST";
+require_once "' . addslashes(__DIR__ . '/../core/auth.php') . '";
+init_session();
+$_SESSION["user_id"] = ' . $testUserId . ';
+$_SESSION["csrf_token"] = "valid_csrf_123";
+$_POST = ["action" => "setup_init", "password" => "TestPass123!", "csrf_token" => "valid_csrf_123"];
+include "' . addslashes(__DIR__ . '/../api/2fa_api.php') . '";
+');
+assertTest('Security: setup_init rejects overwrite when 2FA is already active',
+    ($resOverwriteBlocked['json']['success'] ?? false) === false);
+
+// Reset test user 2FA state to test clean self-service enrollment
+$pdo->prepare("UPDATE users SET two_factor_enabled = 0, two_factor_secret = NULL, two_factor_recovery_codes = NULL, two_factor_last_used_step = NULL WHERE user_id = ?")->execute([$testUserId]);
+
 // 4.1 Unauthenticated Setup Request Blocked
 $resUnauth = runSubPhp('
 $_SERVER["REQUEST_METHOD"] = "GET";
