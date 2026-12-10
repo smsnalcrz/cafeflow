@@ -360,7 +360,7 @@
 #manualWasteModal.sheet {
   position: fixed !important;
   inset: 0 !important;
-  z-index: 100 !important; /* Above .modal (20) and topbar */
+  z-index: 300 !important; /* Above .modal (80), topbar (100), and .user-profile-wrap (105) */
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
