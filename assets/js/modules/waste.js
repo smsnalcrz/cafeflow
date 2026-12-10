@@ -663,6 +663,7 @@ window.CafeFlow = window.CafeFlow || {};
             borderWidth: 1.5,
             borderRadius: 5,
             borderSkipped: false,
+            maxBarThickness: 44,
             yAxisID: 'y'
           },
           {
@@ -673,6 +674,7 @@ window.CafeFlow = window.CafeFlow || {};
             borderWidth: 1.5,
             borderRadius: 5,
             borderSkipped: false,
+            maxBarThickness: 44,
             yAxisID: 'y'
           },
           {

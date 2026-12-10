@@ -588,7 +588,8 @@ window.CafeFlow = window.CafeFlow || {};
           borderColor: barColors.map(function(c) { return c.replace(/[\d.]+\)$/, '1)'); }),
           borderWidth: 1.5,
           borderRadius: 6,
-          borderSkipped: false
+          borderSkipped: false,
+          maxBarThickness: 56
         }]
       },
       options: {
@@ -677,7 +678,8 @@ window.CafeFlow = window.CafeFlow || {};
           borderColor: borderColors,
           borderWidth: 1.5,
           borderRadius: 6,
-          borderSkipped: false
+          borderSkipped: false,
+          maxBarThickness: 56
         }]
       },
       options: {
@@ -760,7 +762,8 @@ window.CafeFlow = window.CafeFlow || {};
             backgroundColor: colors.isDark ? 'rgba(154, 127, 196, 0.85)' : 'rgba(123, 94, 167, 0.85)', // Artisan violet #7B5EA7
             borderRadius: 4,
             stack: 'sales',
-            yAxisID: 'y'
+            yAxisID: 'y',
+            maxBarThickness: 44
           },
           {
             label: 'Cash Sales (₱)',
@@ -768,7 +771,8 @@ window.CafeFlow = window.CafeFlow || {};
             backgroundColor: colors.isDark ? 'rgba(56, 155, 114, 0.85)' : 'rgba(46, 125, 91, 0.85)', // Fresh green #2E7D5B
             borderRadius: 4,
             stack: 'sales',
-            yAxisID: 'y'
+            yAxisID: 'y',
+            maxBarThickness: 44
           },
           {
             type: 'line',
@@ -2135,7 +2139,8 @@ window.CafeFlow = window.CafeFlow || {};
                 borderColor: '#C93B3B',
                 borderWidth: 1.5,
                 borderRadius: 5,
-                borderSkipped: false
+                borderSkipped: false,
+                maxBarThickness: 44
               }]
             },
             options: {

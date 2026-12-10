@@ -405,6 +405,7 @@ window.CafeFlow = window.CafeFlow || {};
             pointRadius: (_predPeriod === 'month') ? 2.5 : 4,
             pointHoverRadius: 6,
             pointBackgroundColor: colors.caramel,
+            maxBarThickness: 40,
             order: 2
           },
           {
@@ -419,6 +420,7 @@ window.CafeFlow = window.CafeFlow || {};
             pointHoverRadius: 6,
             pointBackgroundColor: colors.green,
             spanGaps: false, // Ensures unrecorded future dates are not fabricated or connected
+            maxBarThickness: 40,
             order: 1
           }
         ]
