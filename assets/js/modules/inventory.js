@@ -126,13 +126,13 @@ window.CafeFlow = window.CafeFlow || {};
       toast(`Deleted "${name}" from inventory`);
       await loadInventory();
       if (window.CafeFlow.events) window.CafeFlow.events.emit('inventory:changed', { action: 'delete', item_id: id });
-      if (window.CafeFlow.products && window.CafeFlow.products.loadSupplyList) {
+      if ($('#productModal') && window.CafeFlow.products && window.CafeFlow.products.loadSupplyList) {
         await window.CafeFlow.products.loadSupplyList();
       }
-      if (window.CafeFlow.menu && window.CafeFlow.menu.loadMenu) {
+      if ($('#menuGrid') && window.CafeFlow.menu && window.CafeFlow.menu.loadMenu) {
         window.CafeFlow.menu.loadMenu();
       }
-      if (window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
+      if ($('#queueList') && window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
         window.CafeFlow.queue.pollQueue();
       }
     } catch (e) {
@@ -220,10 +220,10 @@ window.CafeFlow = window.CafeFlow || {};
       toast('Inventory updated');
       await loadInventory();
       if (window.CafeFlow.events) window.CafeFlow.events.emit('inventory:changed', payload);
-      if (window.CafeFlow.menu && window.CafeFlow.menu.loadMenu) {
+      if ($('#menuGrid') && window.CafeFlow.menu && window.CafeFlow.menu.loadMenu) {
         window.CafeFlow.menu.loadMenu();
       }
-      if (window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
+      if ($('#queueList') && window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
         window.CafeFlow.queue.pollQueue();
       }
     } catch (ex) {
