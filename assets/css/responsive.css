@@ -295,6 +295,7 @@
   }
   .item-name {
     font-size: 13.5px;
+    flex: none;
     width: 100%;
     word-break: normal;
     overflow-wrap: break-word;

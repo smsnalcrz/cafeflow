@@ -406,18 +406,20 @@
 }
 .item-header-row {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 .item-name {
   font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
   color: var(--ink);
-  flex: 1;
+  flex: 1 1 110px;
   min-width: 0;
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: break-word;
   text-align: left;
 }
 .item-price {
