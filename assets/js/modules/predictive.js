@@ -807,10 +807,8 @@ window.CafeFlow = window.CafeFlow || {};
    * ------------------------------------------------------------------ */
   function renderProductsSoldSection(container, prods) {
     const items = prods.items || [];
-    const macroCats = prods.macro_categories || {};
     const totExpectedUnits = prods.total_expected_units || 0;
     const totActualUnits = prods.total_actual_units;
-    const topHistProd = items.length > 0 ? items[0] : null;
 
     const card = h('div', { class: 'pred-table-card' });
 
@@ -866,39 +864,9 @@ window.CafeFlow = window.CafeFlow || {};
           style: (totActualUnits !== null && totActualUnits !== undefined) ? 'color: var(--green);' : 'color: var(--muted);',
           text: (totActualUnits !== null && totActualUnits !== undefined) ? Number(totActualUnits).toLocaleString() : 'No recorded sales'
         })
-      ),
-      topHistProd ? h('div', { class: 'pred-mats-kpi' },
-        h('span', { class: 'pred-mats-kpi-label', text: 'Historically Top-Selling Product' }),
-        h('span', {
-          class: 'pred-mats-kpi-val',
-          text: topHistProd.share_pct !== null && topHistProd.share_pct !== undefined
-            ? `${topHistProd.name} (${topHistProd.share_pct}% unit share)`
-            : topHistProd.name
-        })
-      ) : null
+      )
     );
     card.append(summaryBar);
-
-    // Historical Sales Mix by Category
-    const catKeys = Object.keys(macroCats);
-    if (catKeys.length > 0) {
-      const catBar = h('div', { class: 'pred-cat-mix-bar' },
-        h('div', { class: 'pred-cat-mix-head' },
-          h('span', { class: 'pred-cat-mix-title', text: 'Historical Sales Mix by Category' }),
-          h('span', { class: 'pred-cat-mix-sub', text: 'Historical product revenue distribution' })
-        ),
-        h('div', { class: 'pred-cat-mix-pills' },
-          ...catKeys.map(k => {
-            const cat = macroCats[k] || {};
-            return h('div', { class: 'pred-cat-pill' },
-              h('strong', { text: `${k}: ` }),
-              h('span', { class: 'pred-cat-pill-pct', text: `${cat.share_pct ?? 0}%` })
-            );
-          })
-        )
-      );
-      card.append(catBar);
-    }
 
     const tableWrap = h('div', { id: 'predProductsTableWrap', class: 'pred-table-scroll' });
     card.append(tableWrap);
@@ -918,8 +886,8 @@ window.CafeFlow = window.CafeFlow || {};
 
     if (noteEl) {
       noteEl.textContent = _showDetailedProducts
-        ? 'Historical Rank reflects past units sold. Expected Units uses whole-unit allocation (0 on short periods reflects rounding, not zero demand). Estimated Product Revenue sums allocated units × menu price and may differ from the main Sales Forecast.'
-        : 'Historical Rank reflects past quantities sold. Expected Units uses whole-unit allocation; 0 units on shorter periods reflects rounding rather than zero product demand.';
+        ? 'Rank reflects overall past sales volume. Expected Units uses whole-unit allocation (0 on short periods reflects rounding, not zero demand). Estimated Product Revenue sums allocated units × menu price and may differ from the main Sales Forecast.'
+        : 'Rank reflects overall past sales volume. Expected Units uses whole-unit allocation; 0 units on shorter periods reflects rounding rather than zero product demand.';
     }
 
     const filtered = items.filter(it => {
@@ -936,17 +904,16 @@ window.CafeFlow = window.CafeFlow || {};
 
     const headers = _showDetailedProducts
       ? [
-          h('th', { style: 'width: 90px;', text: 'Historical Rank' }),
+          h('th', { style: 'width: 72px;', text: 'Rank' }),
           h('th', { text: 'Product Name' }),
           h('th', { text: 'Category' }),
           h('th', { class: 'num', text: 'Unit Price' }),
           h('th', { class: 'num', text: 'Expected Units' }),
           h('th', { class: 'num', text: 'Estimated Product Revenue' }),
-          h('th', { class: 'num', text: 'Historical Unit Share' }),
           h('th', { class: 'num', text: 'Actual Units Sold' })
         ]
       : [
-          h('th', { style: 'width: 110px;', text: 'Historical Rank' }),
+          h('th', { style: 'width: 72px;', text: 'Rank' }),
           h('th', { text: 'Product Name' }),
           h('th', { class: 'num', text: 'Expected Units' }),
           h('th', { class: 'num', text: 'Actual Units Sold' })
@@ -966,7 +933,6 @@ window.CafeFlow = window.CafeFlow || {};
           h('td', { class: 'num', text: money(p.unit_price) }),
           h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: expUnitsText }),
           h('td', { class: 'num', style: 'font-weight: 700; color: var(--caramel);', text: money(p.expected_revenue) }),
-          h('td', { class: 'num', text: `${p.share_pct}%` }),
           h('td', { class: 'num', style: p.actual_units ? 'font-weight: 700; color: var(--green);' : 'color: var(--muted);', text: actUnitsText })
         );
       }
