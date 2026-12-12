@@ -3,14 +3,14 @@
     <div class="modal-card predictive-modal-card">
       <div class="modal-head">
         <div class="modal-title-wrap">
-          <h2>Predictive Machine Learning Analytics</h2>
-          <p class="modal-subtitle">Seasonality-aware demand forecasting and revenue projections derived from historical transaction data.</p>
+          <h2>Predictive Analytics</h2>
+          <p class="modal-subtitle">Business sales, product demand, and ingredient forecasts based on historical store records.</p>
         </div>
         <div class="seg" id="predPeriodSeg" role="group" aria-label="Prediction period">
-          <button type="button" class="on" data-pred-period="daily">Daily Prediction</button>
-          <button type="button" data-pred-period="7days">7-Day Prediction</button>
-          <button type="button" data-pred-period="month">Specific Month Prediction</button>
-          <button type="button" data-pred-period="year">Yearly Prediction</button>
+          <button type="button" class="on" data-pred-period="daily">Daily</button>
+          <button type="button" data-pred-period="7days">7-Day</button>
+          <button type="button" data-pred-period="month">Monthly</button>
+          <button type="button" data-pred-period="year">Yearly</button>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn small primary" id="predExportExcelBtn" title="Export AI Forecast &amp; Demand Models to Excel (.xlsx)">Export Forecast (.xlsx)</button>

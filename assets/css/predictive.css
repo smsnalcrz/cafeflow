@@ -57,6 +57,9 @@
   font-size: 12px;
   color: var(--muted);
 }
+#predictiveModal .pill-range {
+  white-space: nowrap;
+}
 
 /* ------------------------------------------------------------------ *
  *  Model Calibration Banner
@@ -276,7 +279,57 @@
 }
 
 /* ------------------------------------------------------------------ *
- *  Section 2: Forecast Chart Cards
+ *  Section Headings & Progressive Disclosure Controls
+ * ------------------------------------------------------------------ */
+.pred-section {
+  margin-bottom: 20px;
+}
+.pred-section-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.pred-section-heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: .1px;
+}
+.pred-section-meta {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.pred-kpi-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pred-kpi-card .kpi-val.pred-kpi-val-sm {
+  font-size: 18px;
+}
+
+.pred-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pred-detail-btn.active {
+  background: var(--caramel-soft);
+  border-color: var(--caramel);
+  color: var(--caramel);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Section 2: Forecast Chart Cards & Segmented Series Selector
  * ------------------------------------------------------------------ */
 .pred-chart-card {
   background: var(--surface-raised);
@@ -296,12 +349,16 @@
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+}
+.pred-section-head {
+  align-items: flex-start;
 }
 .chart-panel-title-wrap {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  flex: 1 1 260px;
 }
 .chart-panel-title {
   font-size: 14.5px;
@@ -313,6 +370,14 @@
   font-size: 12.5px;
   color: var(--muted);
   font-weight: 500;
+  line-height: 1.4;
+}
+.pred-chart-view-seg {
+  flex-shrink: 0;
+}
+.pred-chart-view-seg button {
+  font-size: 12.5px;
+  padding: 5px 12px;
 }
 .pred-chart-body {
   height: 330px;
@@ -322,6 +387,20 @@
 .pred-chart-body canvas {
   width: 100% !important;
   height: 100% !important;
+}
+.pred-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.pred-chart-empty[hidden] {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ *
@@ -435,6 +514,10 @@
   background: var(--caramel-soft);
   color: var(--caramel);
 }
+.pred-peak-badge.actual {
+  background: var(--green-light);
+  color: var(--green);
+}
 .pred-peak-highlight {
   font-size: 20px;
   font-weight: 800;
@@ -449,12 +532,24 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+.pred-peak-meta-stack {
+  justify-content: space-between;
+}
+.pred-peak-actual {
+  color: var(--green);
 }
 .pred-peak-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.45;
   margin: 0;
+}
+.pred-peak-ranking-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .pred-peak-ranking {
   display: flex;
@@ -468,7 +563,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink);
 }
 .pred-peak-rank-hour {
@@ -477,6 +572,19 @@
 .pred-peak-rank-val {
   font-weight: 700;
   color: var(--muted);
+}
+.pred-inline-toggle {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--caramel);
+  cursor: pointer;
+}
+.pred-inline-toggle:hover {
+  text-decoration: underline;
 }
 
 /* Variance Pills */
@@ -544,12 +652,74 @@
   min-width: 680px;
   margin: 0;
 }
+.pred-table-scroll .table.pred-table-compact {
+  min-width: 500px;
+}
 .pred-table-scroll thead th {
   position: sticky;
   top: 0;
   z-index: 2;
   background: var(--surface-sub, var(--surface));
   box-shadow: inset 0 -1px 0 var(--line);
+}
+.pred-sub-cell {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+  margin-top: 2px;
+}
+.pred-table-note {
+  padding: 10px 18px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  background: var(--surface-sub, var(--surface));
+  border-top: 1px solid var(--line);
+}
+
+/* Historical Sales Mix by Category */
+.pred-cat-mix-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.pred-cat-mix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pred-cat-mix-title {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .35px;
+  color: var(--ink);
+}
+.pred-cat-mix-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.pred-cat-mix-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pred-cat-pill {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.pred-cat-pill-pct {
+  color: var(--caramel);
+  font-weight: 700;
 }
 
 /* Materials Summary Bar */
@@ -625,7 +795,7 @@
 }
 
 /* ------------------------------------------------------------------ *
- *  Section 5: Explainable Forecasting ("How This Forecast Works")
+ *  Section 3 & 7: Forecast Explanations & Reliability Details
  * ------------------------------------------------------------------ */
 .pred-explain-section {
   background: var(--surface-raised);
@@ -634,16 +804,32 @@
   overflow: hidden;
   margin-bottom: 20px;
 }
+.pred-explain-intro {
+  padding: 14px 18px 0;
+}
+.pred-explain-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink);
+}
 .pred-explain-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
-  padding: 18px 20px;
+  padding: 16px 18px;
+}
+.pred-factors-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 .pred-explain-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line-subtle, var(--line));
 }
 .pred-explain-title {
   display: flex;
@@ -652,14 +838,27 @@
   font-size: 12.5px;
   font-weight: 800;
   color: var(--ink);
-  text-transform: uppercase;
-  letter-spacing: .3px;
+  letter-spacing: .2px;
 }
 .pred-explain-desc {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 1.48;
   margin: 0;
+}
+.pred-factor-metric {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--caramel);
+}
+.pred-method-details {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.pred-method-details[hidden] {
+  display: none;
 }
 
 /* Calculation Diagnostics Collapsible Details */
@@ -785,6 +984,14 @@
   .pred-finance-bar { grid-template-columns: 1fr 1fr; }
   .pred-chart-body { height: 240px; padding: 10px 12px; }
   .pred-alert-banner { flex-direction: column; gap: 8px; }
+  .pred-chart-view-seg {
+    width: 100%;
+    justify-content: center;
+  }
+  .pred-chart-view-seg button {
+    flex: 1 1 0;
+    text-align: center;
+  }
   #predPeriodSeg {
     width: 100%;
     overflow-x: auto;
@@ -795,7 +1002,11 @@
     flex-direction: column;
     align-items: stretch;
   }
+  .pred-toolbar-controls {
+    width: 100%;
+  }
   .pred-search-input {
+    flex: 1 1 auto;
     width: 100%;
     min-width: 0;
   }
@@ -980,11 +1191,40 @@
   background: var(--surface-raised);
   border-color: var(--line);
 }
+[data-theme="dark"] .pred-explain-card {
+  background: var(--surface);
+  border-color: var(--line-subtle, var(--line));
+}
 [data-theme="dark"] .pred-explain-title {
   color: var(--ink);
 }
 [data-theme="dark"] .pred-explain-desc {
   color: var(--ink-mid);
+}
+[data-theme="dark"] .pred-explain-lead,
+[data-theme="dark"] .pred-section-heading,
+[data-theme="dark"] .pred-cat-mix-title,
+[data-theme="dark"] .pred-cat-pill {
+  color: var(--ink);
+}
+[data-theme="dark"] .pred-cat-mix-bar,
+[data-theme="dark"] .pred-table-note,
+[data-theme="dark"] .pred-method-details {
+  background: var(--surface);
+  border-color: var(--line);
+}
+[data-theme="dark"] .pred-cat-pill {
+  background: var(--surface-raised);
+  border-color: var(--line);
+}
+[data-theme="dark"] .pred-peak-badge.actual {
+  background: var(--green-light);
+  color: var(--green);
+}
+[data-theme="dark"] .pred-detail-btn.active {
+  background: var(--caramel-soft);
+  border-color: var(--caramel);
+  color: var(--caramel);
 }
 [data-theme="dark"] .pred-breakdown-details {
   background: var(--surface);

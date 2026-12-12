@@ -65,8 +65,42 @@ window.CafeFlow = window.CafeFlow || {};
   let _predReqSeq       = 0;    // Monotonic request token to prevent stale async race conditions
   let _exportInFlight   = false;
 
+  let _chartView            = 'expected'; // 'expected' | 'actual' | 'compare'
+  let _showDetailedProducts = false;
+  let _showDetailedMaterials= false;
+  let _showDetailedHours    = false;
+  let _showMethodDetails    = false;
+
   let _prodFilterQuery  = '';
   let _matFilterQuery   = '';
+
+  /* ------------------------------------------------------------------ *
+   *  Formatting & Display Helpers
+   * ------------------------------------------------------------------ */
+  function formatSignedPct(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Unavailable';
+    const num = Number(val);
+    if (num > 0) return `+${num}%`;
+    if (num < 0) return `${num}%`;
+    return '0%';
+  }
+
+  function formatSignedMoney(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return 'Unavailable';
+    const num = Number(val);
+    if (num > 0) return `+${money(num)}`;
+    return money(num);
+  }
+
+  function renderSectionHeader(title, subtitle, rightEl = null) {
+    return h('div', { class: 'chart-panel-head pred-section-head' },
+      h('div', { class: 'chart-panel-title-wrap' },
+        h('span', { class: 'chart-panel-title', text: title }),
+        subtitle ? h('span', { class: 'chart-panel-subtitle', text: subtitle }) : null
+      ),
+      rightEl
+    );
+  }
 
   /* ------------------------------------------------------------------ *
    *  Color Palette & Theme Helpers
@@ -185,17 +219,15 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   /* ------------------------------------------------------------------ *
-   *  Render Simplified Predictive Dashboard
+   *  Render Business-Oriented Predictive Dashboard (7 Logical Sections)
    * ------------------------------------------------------------------ */
   function renderPredictiveDashboard(container, data) {
     destroyAllPredCharts();
     container.innerHTML = '';
 
+    const renderReqSeq = _predReqSeq;
     const period = data.period || {};
     const salesF = data.sales_forecast || {};
-    const peak = data.peak_demand || {};
-    const prods = data.products_sold || {};
-    const mats = data.materials_consumed || {};
     const evalData = data.model_evaluation || {};
     if (Array.isArray(evalData.available_years) && evalData.available_years.length) {
       _availablePredYears = evalData.available_years;
@@ -212,8 +244,8 @@ window.CafeFlow = window.CafeFlow || {};
     if (dailyBadge && _predPeriod === 'daily') {
       const hasRecorded = (salesF.actual_sales !== null && salesF.actual_sales !== undefined);
       dailyBadge.textContent = period.is_today
-        ? 'Today Live'
-        : (period.is_past ? 'Historical Actual' : (hasRecorded ? 'Recorded Actuals' : 'Future Forecast'));
+        ? 'Today (Live)'
+        : (period.is_past ? 'Historical Date' : (hasRecorded ? 'Recorded Date' : 'Forecast Date'));
     }
     const sevenBadge = $('#pred7DayBadge');
     if (sevenBadge && _predPeriod === '7days' && period.start_date && period.end_date) {
@@ -224,57 +256,36 @@ window.CafeFlow = window.CafeFlow || {};
     }
     const monthBadge = $('#predMonthBadge');
     if (monthBadge && _predPeriod === 'month') {
-      monthBadge.textContent = (data.season_info && data.season_info.tag) ? data.season_info.tag : 'Monthly Cycle';
+      monthBadge.textContent = period.start_date ? period.start_date.slice(0, 7) : 'Monthly Horizon';
     }
     const yearBadge = $('#predYearBadge');
     if (yearBadge && _predPeriod === 'year') {
       yearBadge.textContent = `${period.days_count ?? 365} Days`;
     }
 
-    const accLabel = (evalData.accuracy_pct !== null && evalData.accuracy_pct !== undefined)
-      ? `Model Accuracy: ${evalData.accuracy_pct}% (WAPE: ${evalData.wape_pct ?? 'N/A'}%)`
-      : 'Model Accuracy: Insufficient hold-out data';
-    const trainDaysText = evalData.training_days !== null && evalData.training_days !== undefined ? `${evalData.training_days}` : '0';
-    const baselineText = evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined ? money(evalData.grand_daily_mean) : 'N/A';
-    const paydayText = evalData.payday_lift_pct !== null && evalData.payday_lift_pct !== undefined ? `+${evalData.payday_lift_pct}%` : 'N/A';
-    const weekendText = evalData.weekend_surge_pct !== null && evalData.weekend_surge_pct !== undefined ? `+${evalData.weekend_surge_pct}%` : 'N/A';
+    // 1. Sales Forecast Overview & 2. Sales Trend Visualization
+    renderPredictedSalesSection(container, data, renderReqSeq);
 
-    // 1. Executive Model Calibration Banner
-    const banner = h('div', { class: 'pred-alert-banner' },
-      h('div', { class: 'pred-alert-icon', html: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>' }),
-      h('div', { class: 'pred-alert-body' },
-        h('div', { class: 'pred-alert-header' },
-          h('span', { class: 'pred-alert-title', text: `${evalData.algorithm || 'Multi-Seasonal Decomposition & Trend Regression'}` }),
-          h('span', { class: 'pred-alert-tag', text: accLabel })
-        ),
-        h('p', {
-          class: 'pred-alert-text',
-          text: `Calibrated from ${trainDaysText} operating days. Historical daily baseline: ${baselineText}. Incorporating Quincena payday effect (${paydayText} on 15th & 30th), weekend footfall (${weekendText}), and recipe-linked material consumption.`
-        })
-      )
-    );
-    container.append(banner);
+    // 3. Understanding the Forecast ("How is the forecast calculated?")
+    renderForecastExplanationSection(container, evalData);
 
-    // 2. SECTION 1: PREDICTED SALES (Overview KPIs & Unified Chart)
-    renderPredictedSalesSection(container, data);
+    // 4. Peak Sales Periods
+    renderPeakDemandSection(container, data);
 
-    // 3. SECTION 2: PEAK DEMAND INTELLIGENCE (Hours, Days, Months)
-    renderPeakDemandSection(container, peak);
+    // 5. Product Demand Forecast
+    renderProductsSoldSection(container, data.products_sold || {});
 
-    // 4. SECTION 3: PRODUCTS SOLD (Demand Ranking & Contribution)
-    renderProductsSoldSection(container, prods);
+    // 6. Inventory and Ingredient Forecast
+    renderMaterialsConsumedSection(container, data.materials_consumed || {});
 
-    // 5. SECTION 4: MATERIALS / INGREDIENTS CONSUMED (Recipe-driven)
-    renderMaterialsConsumedSection(container, mats);
-
-    // 6. SECTION 5: MODEL TRANSPARENCY & ACCURACY AUDIT
+    // 7. Forecast Method and Reliability
     renderModelAuditSection(container, evalData);
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 1: Predicted Sales & Unified Expected vs. Actual Chart
+   *  Section 1 & 2: Sales Forecast Overview + Sales Trend Chart Views
    * ------------------------------------------------------------------ */
-  function renderPredictedSalesSection(container, data) {
+  function renderPredictedSalesSection(container, data, renderReqSeq) {
     const salesF = data.sales_forecast || {};
     const period = data.period || {};
     const expSales = Number(salesF.expected_sales || 0);
@@ -284,120 +295,203 @@ window.CafeFlow = window.CafeFlow || {};
     const actOrders = salesF.actual_orders;
     const varAmt = salesF.variance_amount;
     const varPct = salesF.variance_pct;
+    const expToDate = salesF.expected_to_date;
 
-    // 4 KPI Cards
-    let actSalesValText = 'Pending Trading';
-    let actSalesSubText = 'Awaiting completed transactions';
-    let varPill = h('span', { class: 'pred-var-pill neutral', text: 'Future Horizon' });
+    const hasActuals = (actSales !== null && actSales !== undefined);
+    const hasVariance = hasActuals && (varAmt !== null && varAmt !== undefined);
 
-    if (actSales !== null && actSales !== undefined) {
+    const overviewWrap = h('section', { class: 'pred-section' });
+    overviewWrap.append(h('div', { class: 'pred-section-bar' },
+      h('h3', { class: 'pred-section-heading', text: 'Sales Forecast Overview' }),
+      h('span', {
+        class: 'pred-section-meta',
+        text: `${period.label || 'Selected period'} · ${Number(period.days_count || 1)} ${Number(period.days_count || 1) === 1 ? 'day' : 'days'}`
+      })
+    ));
+
+    let actSalesValText = 'No recorded sales';
+    let actSalesSubText = 'No completed sales recorded for this period';
+    if (hasActuals) {
       actSalesValText = money(actSales);
-      const expToDate = salesF.expected_to_date;
-      if (expToDate !== null && expToDate !== undefined && Math.abs(Number(expToDate) - expSales) > 0.5) {
-        actSalesSubText = `${actOrders || 0} orders · vs ${money(expToDate)} expected to date`;
-      } else {
-        actSalesSubText = `${actOrders || 0} completed orders recorded`;
+      actSalesSubText = `${Number(actOrders || 0).toLocaleString()} completed orders recorded`;
+    }
+
+    let vsValText = 'Unavailable';
+    let vsSubText = 'No recorded sales available for comparison';
+    let vsBadge = h('span', { class: 'pred-var-pill neutral', text: 'No Actuals' });
+
+    if (hasVariance) {
+      const varNum = Number(varAmt);
+      const pctText = (varPct !== null && varPct !== undefined) ? ` (${formatSignedPct(varPct)})` : '';
+      vsValText = `${formatSignedMoney(varNum)}${pctText}`;
+
+      let statusLabel = 'Matched forecast';
+      let badgeClass = 'neutral';
+      if (varNum > 0.005) {
+        statusLabel = 'Above forecast';
+        badgeClass = 'positive';
+      } else if (varNum < -0.005) {
+        statusLabel = 'Below forecast';
+        badgeClass = 'negative';
       }
-      if (varAmt !== null && varAmt !== undefined) {
-        const sign = varAmt >= 0 ? '+' : '';
-        const isPos = varAmt >= 0;
-        varPill = h('span', {
-          class: `pred-var-pill ${isPos ? 'positive' : 'negative'}`,
-          text: `${sign}${money(varAmt)} (${sign}${varPct}%)`
-        });
-      }
+      vsBadge = h('span', { class: `pred-var-pill ${badgeClass}`, text: statusLabel });
+
+      const isOngoingComparison = (expToDate !== null && expToDate !== undefined && Math.abs(Number(expToDate) - expSales) > 0.5);
+      vsSubText = isOngoingComparison
+        ? `Compared vs. ${money(expToDate)} expected to date (ongoing period)`
+        : `Compared vs. ${money(expSales)} expected for this period`;
     }
 
     const kpiGrid = h('div', { class: 'pred-kpi-grid' },
       h('div', { class: 'pred-kpi-card hero' },
-        h('span', { class: 'kpi-label', text: 'Expected Sales Revenue' }),
+        h('span', { class: 'kpi-label', text: 'Expected Sales' }),
         h('span', { class: 'kpi-val', text: money(expSales) }),
-        h('span', { class: 'kpi-sub', text: `${expOrders} projected customer orders` })
+        h('span', { class: 'kpi-sub', text: `${expOrders.toLocaleString()} expected orders` })
       ),
       h('div', { class: 'pred-kpi-card' },
-        h('div', { style: 'display: flex; align-items: center; justify-content: space-between;' },
-          h('span', { class: 'kpi-label', text: 'Actual Recorded Sales' }),
-          varPill
-        ),
+        h('span', { class: 'kpi-label', text: 'Actual Sales' }),
         h('span', { class: 'kpi-val', text: actSalesValText }),
         h('span', { class: 'kpi-sub', text: actSalesSubText })
       ),
       h('div', { class: 'pred-kpi-card' },
-        h('span', { class: 'kpi-label', text: 'Expected Average Order Value (AOV)' }),
+        h('span', { class: 'kpi-label', text: 'Expected Average Order Value' }),
         h('span', { class: 'kpi-val', text: money(expAov) }),
-        h('span', { class: 'kpi-sub', text: `Across ${expOrders} expected transaction receipts` })
+        h('span', { class: 'kpi-sub', text: 'Estimated average spending per customer order' })
       ),
       h('div', { class: 'pred-kpi-card' },
-        h('span', { class: 'kpi-label', text: 'Forecasting Horizon' }),
-        h('span', { class: 'kpi-val', text: (() => { const dCnt = Number(period.days_count || 1); return `${dCnt} ${dCnt === 1 ? 'Day' : 'Days'}`; })() }),
-        h('span', { class: 'kpi-sub', text: period.label || 'Selected forecasting period' })
+        h('div', { class: 'pred-kpi-top-row' },
+          h('span', { class: 'kpi-label', text: 'Sales vs. Forecast' }),
+          vsBadge
+        ),
+        h('span', { class: 'kpi-val pred-kpi-val-sm', text: vsValText }),
+        h('span', { class: 'kpi-sub', text: vsSubText })
       )
     );
-    container.append(kpiGrid);
+    overviewWrap.append(kpiGrid);
+    container.append(overviewWrap);
 
-    // Unified Expected vs. Actual Chart Card
-    const chartCard = h('div', { class: 'pred-chart-card' });
-    let chartTitle = 'Hourly Sales Demand · Expected vs. Actual';
-    let chartSubtitle = 'Hourly distribution curve across standard operating hours (6:00 AM – 10:00 PM)';
+    // Section 2: Sales Trend Visualization
+    const points = salesF.chart_points || [];
+    let chartTitle = 'Hourly Sales Trend';
+    let chartSubtitle = 'Displayed chart coverage: 6:00 AM – 10:00 PM hourly breakdown. Daily KPI totals include all completed transactions.';
     if (_predPeriod === '7days') {
-      chartTitle = '7-Day Sales Trajectory · Expected vs. Actual';
-      chartSubtitle = 'Daily revenue trajectory comparing forecasted demand with completed store receipts';
+      chartTitle = '7-Day Sales Trend';
+      chartSubtitle = 'Daily sales across the selected 7-day window.';
     } else if (_predPeriod === 'month') {
-      chartTitle = 'Daily Sales Progression · Expected vs. Actual';
-      chartSubtitle = `Full calendar month daily breakdown (${period.label || 'Monthly Cycle'})`;
+      chartTitle = 'Daily Sales Trend';
+      chartSubtitle = `Daily progression for ${period.label || 'selected month'}.`;
     } else if (_predPeriod === 'year') {
-      chartTitle = 'Annual Monthly Demand & Seasonality · Expected vs. Actual';
-      chartSubtitle = 'Twelve-month trajectory highlighting summer peak and holiday footfall patterns';
+      chartTitle = 'Monthly Sales Trend';
+      chartSubtitle = `Twelve-month view for ${period.label || 'selected year'}.`;
     }
 
-    const chartHead = h('div', { class: 'chart-panel-head' },
-      h('span', { class: 'chart-panel-title', text: chartTitle }),
-      h('span', { class: 'chart-panel-subtitle', text: chartSubtitle })
-    );
-    chartCard.append(chartHead);
-
+    const chartCard = h('div', { class: 'pred-chart-card' });
     const chartBody = h('div', { class: 'pred-chart-body' });
-    const canvas = h('canvas', { 'aria-label': 'Unified Expected vs Actual Sales Forecast Chart' });
-    chartBody.append(canvas);
-    chartCard.append(chartBody);
+    const canvas = h('canvas', { 'aria-label': `${chartTitle} chart` });
+    const emptyEl = h('div', {
+      class: 'pred-chart-empty',
+      hidden: true,
+      text: 'No actual sales have been recorded for this period.'
+    });
+    chartBody.append(canvas, emptyEl);
 
+    const viewButtons = [
+      { id: 'expected', label: 'Expected' },
+      { id: 'actual',   label: 'Actual' },
+      { id: 'compare',  label: 'Compare' }
+    ].map(opt => h('button', {
+      type: 'button',
+      class: _chartView === opt.id ? 'on' : '',
+      dataset: { chartView: opt.id },
+      'aria-pressed': _chartView === opt.id ? 'true' : 'false',
+      text: opt.label,
+      onclick: () => {
+        if (_chartView === opt.id) return;
+        _chartView = opt.id;
+        syncChartViewButtons(chartViewSeg);
+        applyChartViewMode(canvas, emptyEl, points, salesF);
+      }
+    }));
+
+    const chartViewSeg = h('div', {
+      class: 'seg pred-chart-view-seg',
+      role: 'group',
+      'aria-label': 'Sales chart view'
+    }, ...viewButtons);
+
+    chartCard.append(renderSectionHeader(chartTitle, chartSubtitle, chartViewSeg));
+    chartCard.append(chartBody);
     container.append(chartCard);
 
-    // Render Chart.js with exactly TWO datasets: Expected and Actual
     requestAnimationFrame(() => {
-      renderUnifiedChart(canvas, salesF.chart_points || []);
+      if (renderReqSeq !== _predReqSeq || !canvas.isConnected) return;
+      renderUnifiedChart(canvas, points, salesF, emptyEl);
     });
+  }
+
+  function syncChartViewButtons(segEl) {
+    if (!segEl) return;
+    segEl.querySelectorAll('button[data-chart-view]').forEach(btn => {
+      const active = btn.dataset.chartView === _chartView;
+      btn.classList.toggle('on', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function hasRecordedChartActuals(points) {
+    return Array.isArray(points) && points.some(p => p.actual !== null && p.actual !== undefined);
+  }
+
+  function applyChartViewMode(canvas, emptyEl, points, salesF) {
+    if (!points || points.length === 0) {
+      if (canvas) canvas.hidden = true;
+      if (emptyEl) {
+        emptyEl.textContent = 'No forecast data points available for this period.';
+        emptyEl.hidden = false;
+      }
+      return;
+    }
+
+    const hasActualPts = hasRecordedChartActuals(points);
+    if (_chartView === 'actual' && !hasActualPts) {
+      if (canvas) canvas.hidden = true;
+      if (emptyEl) {
+        emptyEl.textContent = 'No actual sales have been recorded for this period.';
+        emptyEl.hidden = false;
+      }
+      return;
+    }
+
+    if (emptyEl) emptyEl.hidden = true;
+    if (canvas) canvas.hidden = false;
+
+    if (_forecastChart && _forecastChart.data && Array.isArray(_forecastChart.data.datasets) && _forecastChart.data.datasets.length >= 2) {
+      _forecastChart.data.datasets[0].hidden = (_chartView === 'actual');
+      _forecastChart.data.datasets[1].hidden = (_chartView === 'expected');
+      _forecastChart.update('none');
+    }
   }
 
   /* ------------------------------------------------------------------ *
    *  Unified Chart.js Implementation: Exactly 2 Datasets
    * ------------------------------------------------------------------ */
-  function renderUnifiedChart(canvas, points) {
+  function renderUnifiedChart(canvas, points, salesF = {}, emptyEl = null) {
+    destroyAllPredCharts();
     if (!canvas || !window.Chart) return;
     if (!points || points.length === 0) {
-      const wrap = canvas.parentElement;
-      if (wrap) {
-        canvas.hidden = true;
-        let emptyEl = wrap.querySelector('.pred-chart-empty');
-        if (!emptyEl) {
-          emptyEl = h('div', {
-            class: 'pred-chart-empty',
-            style: 'display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font-size:13.5px;',
-            text: 'No forecast data points available for this period.'
-          });
-          wrap.append(emptyEl);
-        }
+      canvas.hidden = true;
+      if (emptyEl) {
+        emptyEl.textContent = 'No forecast data points available for this period.';
+        emptyEl.hidden = false;
       }
       return;
     }
-    canvas.hidden = false;
+
     const ctx = canvas.getContext('2d');
     const colors = getPredChartColors();
-
     const labels = points.map(p => p.label);
     const expectedData = points.map(p => p.expected);
-    const actualData = points.map(p => p.actual); // null for future dates
-
+    const actualData = points.map(p => p.actual); // null for future/unrecorded dates
     const isBar = (_predPeriod === 'daily' || _predPeriod === 'year');
 
     _forecastChart = new window.Chart(ctx, {
@@ -406,8 +500,9 @@ window.CafeFlow = window.CafeFlow || {};
         labels: labels,
         datasets: [
           {
-            label: 'Expected',
+            label: 'Expected Sales',
             data: expectedData,
+            hidden: (_chartView === 'actual'),
             borderColor: colors.caramel,
             backgroundColor: isBar ? colors.caramelSoft : colors.caramelPale,
             borderWidth: 2.5,
@@ -420,8 +515,9 @@ window.CafeFlow = window.CafeFlow || {};
             order: 2
           },
           {
-            label: 'Actual',
+            label: 'Actual Sales',
             data: actualData,
+            hidden: (_chartView === 'expected'),
             borderColor: colors.green,
             backgroundColor: isBar ? 'rgba(56, 155, 114, 0.45)' : 'rgba(56, 155, 114, 0.15)',
             borderWidth: 2.5,
@@ -430,7 +526,7 @@ window.CafeFlow = window.CafeFlow || {};
             pointRadius: (_predPeriod === 'month') ? 2.5 : 4,
             pointHoverRadius: 6,
             pointBackgroundColor: colors.green,
-            spanGaps: false, // Ensures unrecorded future dates are not fabricated or connected
+            spanGaps: false, // Unrecorded future periods are never interpolated or zero-filled
             maxBarThickness: 40,
             order: 1
           }
@@ -451,7 +547,12 @@ window.CafeFlow = window.CafeFlow || {};
               color: colors.text,
               font: { family: "'Inter', system-ui, sans-serif", weight: '600', size: 13 },
               usePointStyle: true,
-              boxWidth: 8
+              boxWidth: 8,
+              filter: (legendItem, chartData) => {
+                if (_chartView === 'compare') return true;
+                const ds = chartData.datasets && chartData.datasets[legendItem.datasetIndex];
+                return ds ? !ds.hidden : true;
+              }
             }
           },
           tooltip: {
@@ -474,13 +575,13 @@ window.CafeFlow = window.CafeFlow || {};
                   return `${context.dataset.label}: No transactions recorded`;
                 }
                 const pt = points[context.dataIndex] || {};
-                if (context.dataset.label === 'Actual' && pt.is_closed && Number(val) === 0) {
-                  return 'Actual: Store Closed (₱0.00)';
+                if (context.dataset.label === 'Actual Sales' && pt.is_closed && Number(val) === 0) {
+                  return 'Actual Sales: Store Closed (₱0.00)';
                 }
                 let ordText = '';
-                if (context.dataset.label === 'Expected' && pt.expected_orders) {
+                if (context.dataset.label === 'Expected Sales' && pt.expected_orders) {
                   ordText = ` (~${pt.expected_orders} orders)`;
-                } else if (context.dataset.label === 'Actual' && pt.actual_orders !== null && pt.actual_orders !== undefined) {
+                } else if (context.dataset.label === 'Actual Sales' && pt.actual_orders !== null && pt.actual_orders !== undefined) {
                   ordText = ` (${pt.actual_orders} orders)`;
                 }
                 return `${context.dataset.label}: ${money(val)}${ordText}`;
@@ -509,125 +610,228 @@ window.CafeFlow = window.CafeFlow || {};
         }
       }
     });
+
+    applyChartViewMode(canvas, emptyEl, points, salesF);
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 2: Peak Demand Intelligence (Hours, Days, Months)
+   *  Section 3: Understanding the Forecast ("How is the forecast calculated?")
    * ------------------------------------------------------------------ */
-  function renderPeakDemandSection(container, peak) {
+  function renderForecastExplanationSection(container, evalData) {
+    const trainDays = (evalData.training_days !== null && evalData.training_days !== undefined) ? `${evalData.training_days}` : null;
+    const baselineVal = (evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined) ? money(evalData.grand_daily_mean) : null;
+    const paydayVal = (evalData.payday_lift_pct !== null && evalData.payday_lift_pct !== undefined) ? formatSignedPct(evalData.payday_lift_pct) : null;
+    const weekendVal = (evalData.weekend_surge_pct !== null && evalData.weekend_surge_pct !== undefined) ? formatSignedPct(evalData.weekend_surge_pct) : null;
+    const cutoffVal = evalData.observation_cutoff || null;
+
+    const horizonNote = (_predPeriod === 'daily')
+      ? 'For a single selected date, the forecast estimates operating-day sales before historical closure adjustments.'
+      : 'For multi-day horizons (7-day, monthly, and yearly), daily estimates also account for historical monthly trading frequency.';
+
+    const subtitleText = trainDays
+      ? `Calibrated from ${trainDays} completed operating days${cutoffVal ? ` (records up to ${cutoffVal})` : ''}.`
+      : 'Derived from historical completed transactions.';
+
+    const sec = h('div', { class: 'pred-explain-section' },
+      renderSectionHeader('How is the forecast calculated?', subtitleText),
+      h('div', { class: 'pred-explain-intro' },
+        h('p', {
+          class: 'pred-explain-lead',
+          text: `The system estimates future sales by analyzing historical sales records and recurring business patterns. It adjusts the historical sales baseline according to the selected period, recent sales trends, monthly demand, and payday-related spending patterns. ${horizonNote}`
+        })
+      ),
+      h('div', { class: 'pred-explain-grid pred-factors-grid' },
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Historical Sales Baseline' }),
+          h('p', { class: 'pred-explain-desc', text: 'The adjusted average daily sales value used as the starting point for forecasting.' }),
+          baselineVal ? h('span', { class: 'pred-factor-metric', text: `Baseline: ${baselineVal} / operating day` }) : null
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Sales Patterns' }),
+          h('p', { class: 'pred-explain-desc', text: 'Historical differences in sales across days of the week (Fri–Sun vs. Mon–Thu revenue) and months of the year.' }),
+          weekendVal ? h('span', { class: 'pred-factor-metric', text: `Fri–Sun vs. Mon–Thu revenue: ${weekendVal}` }) : null
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Recent Sales Trend' }),
+          h('p', { class: 'pred-explain-desc', text: 'Recent changes in sales performance considered by the forecasting model.' }),
+          h('span', { class: 'pred-factor-metric', text: 'Recent multi-week sales direction' })
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Payday Sales Effect' }),
+          h('p', { class: 'pred-explain-desc', text: 'The historical sales adjustment associated with the 15th, 30th, and 31st of the month.' }),
+          paydayVal ? h('span', { class: 'pred-factor-metric', text: `Measured adjustment: ${paydayVal}` }) : null
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Operating Frequency' }),
+          h('p', { class: 'pred-explain-desc', text: 'Historical trading frequency considered by applicable multi-day forecast horizons.' }),
+          h('span', {
+            class: 'pred-factor-metric',
+            text: _predPeriod === 'daily' ? 'Applied to 7-Day, Monthly, and Yearly horizons' : 'Included in this horizon total'
+          })
+        )
+      )
+    );
+
+    container.append(sec);
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Section 4: Peak Sales Periods (Hours, Days, Months)
+   * ------------------------------------------------------------------ */
+  function renderPeakDemandSection(container, data) {
+    const peak = data.peak_demand || {};
+    const period = data.period || {};
+    const salesF = data.sales_forecast || {};
+
     const pHour = peak.peak_hour || {};
     const pDay  = peak.peak_day || {};
     const pMonth = peak.peak_month || {};
 
+    // Core backend uses actual sales for Daily peak_hour when a non-today date has recorded sales
+    const isActualDailyHour = (_predPeriod === 'daily') && (Boolean(period.is_past) || Boolean(period.is_future)) && Number(salesF.actual_sales || 0) > 0;
+
+    const sec = h('section', { class: 'pred-section' });
+    sec.append(h('div', { class: 'pred-section-bar' },
+      h('h3', { class: 'pred-section-heading', text: 'Peak Sales Periods' }),
+      h('span', { class: 'pred-section-meta', text: 'Use this information to prepare ingredients and plan staffing during periods of higher sales.' })
+    ));
+
     const grid = h('div', { class: 'pred-peak-grid' });
 
-    // 1. Peak Hours Card
-    const hourRanking = pHour.ranking || [];
-    const peakHrNum = Number(pHour.hour ?? 16);
-    const peakHrDesc = peakHrNum < 12
-      ? 'Morning coffee & breakfast rush window based on historical order timing.'
-      : (peakHrNum < 17
-        ? 'Peak afternoon merienda & coastal beverage demand window.'
-        : 'Peak late-afternoon to evening leisure & dine-in rush window.');
-    const hourPrefix = (_predPeriod === 'daily') ? 'Projected:' : 'Avg/day at peak hour:';
+    // 1. Peak Sales Hour
+    const hourRanking = Array.isArray(pHour.ranking) ? pHour.ranking : [];
+    const hourMetricPrefix = isActualDailyHour
+      ? 'Recorded sales: '
+      : (_predPeriod === 'daily' ? 'Expected sales: ' : 'Expected avg/day: ');
 
-    const hourCard = h('div', { class: 'pred-peak-card' },
-      h('div', { class: 'pred-peak-head' },
-        h('div', { class: 'pred-peak-icon-title' },
-          h('div', { class: 'pred-peak-icon', html: '⏰' }),
-          h('span', { class: 'pred-peak-title', text: 'Peak Rush Hour' })
-        ),
-        h('span', { class: 'pred-peak-badge', text: 'Customer Rush' })
-      ),
-      h('span', { class: 'pred-peak-highlight', text: pHour.label || 'No hourly data' }),
-      h('div', { class: 'pred-peak-meta' },
-        h('span', { text: `${hourPrefix} ${money(pHour.expected_sales || 0)}` }),
-        pHour.expected_orders ? h('span', { style: 'color: var(--muted); font-weight: normal;', text: `(~${pHour.expected_orders} ord)` }) : null
-      ),
-      h('p', { class: 'pred-peak-sub', text: peakHrDesc })
-    );
-
-    if (hourRanking.length > 0) {
+    const hourRankWrap = h('div', { class: 'pred-peak-ranking-wrap' });
+    const renderHourRankList = () => {
+      hourRankWrap.innerHTML = '';
+      if (hourRanking.length === 0) return;
+      const limit = _showDetailedHours ? 5 : 3;
       const rankList = h('div', { class: 'pred-peak-ranking' },
-        ...hourRanking.slice(0, 3).map((r, idx) =>
+        ...hourRanking.slice(0, limit).map((r, idx) =>
           h('div', { class: 'pred-peak-rank-item' },
-            h('span', { class: 'pred-peak-rank-hour', text: `#${idx + 1} ${r.label}` }),
-            h('span', { class: 'pred-peak-rank-val', text: `${money(r.sales)} (${r.orders} ord)` })
+            h('span', { class: 'pred-peak-rank-hour', text: `#${idx + 1} ${r.window || r.label}` }),
+            h('span', { class: 'pred-peak-rank-val', text: money(r.sales || 0) })
           )
         )
       );
-      hourCard.append(rankList);
-    }
+      hourRankWrap.append(rankList);
+      if (hourRanking.length > 3) {
+        hourRankWrap.append(h('button', {
+          type: 'button',
+          class: 'pred-inline-toggle',
+          text: _showDetailedHours ? 'Show top 3 hours' : 'Show top 5 hours',
+          onclick: () => {
+            _showDetailedHours = !_showDetailedHours;
+            renderHourRankList();
+          }
+        }));
+      }
+    };
+    renderHourRankList();
+
+    const hourCard = h('div', { class: 'pred-peak-card' },
+      h('div', { class: 'pred-peak-head' },
+        h('span', { class: 'pred-peak-title', text: 'Peak Sales Hour' }),
+        h('span', {
+          class: `pred-peak-badge ${isActualDailyHour ? 'actual' : ''}`,
+          text: isActualDailyHour ? 'Recorded Sales' : 'Expected Sales'
+        })
+      ),
+      h('span', { class: 'pred-peak-highlight', text: pHour.label || 'No hourly data' }),
+      h('div', { class: 'pred-peak-meta' },
+        h('span', { text: `${hourMetricPrefix}${money(pHour.expected_sales || 0)}` })
+      ),
+      h('p', {
+        class: 'pred-peak-sub',
+        text: isActualDailyHour
+          ? 'Highest recorded hourly sales for the selected date (ranked by sales revenue).'
+          : 'Identifies the highest-sales period based on the available analytical data.'
+      }),
+      hourRankWrap
+    );
     grid.append(hourCard);
 
-    // 2. Peak Days Card
-    const dayActualText = pDay.actual_sales !== null && pDay.actual_sales !== undefined
-      ? ` | Actual: ${money(pDay.actual_sales)}`
-      : '';
-    const dayCardTitle = (_predPeriod === 'daily') ? 'Target Operating Day' : 'Peak Operating Day';
+    // 2. Selected Day / Peak Sales Day
+    const dayTitle = (_predPeriod === 'daily') ? 'Selected Day' : 'Peak Sales Day';
+    const dayHasActual = (pDay.actual_sales !== null && pDay.actual_sales !== undefined);
     const dayCard = h('div', { class: 'pred-peak-card' },
       h('div', { class: 'pred-peak-head' },
-        h('div', { class: 'pred-peak-icon-title' },
-          h('div', { class: 'pred-peak-icon', html: '📅' }),
-          h('span', { class: 'pred-peak-title', text: dayCardTitle })
-        ),
+        h('span', { class: 'pred-peak-title', text: dayTitle }),
         h('span', { class: 'pred-peak-badge', text: pDay.day_name || 'N/A' })
       ),
       h('span', { class: 'pred-peak-highlight', text: pDay.label || pDay.day_name || 'No day data' }),
-      h('div', { class: 'pred-peak-meta' },
-        h('span', { text: `Expected: ${money(pDay.expected_sales || 0)}${dayActualText}` })
+      h('div', { class: 'pred-peak-meta pred-peak-meta-stack' },
+        h('span', { text: `Expected: ${money(pDay.expected_sales || 0)}` }),
+        dayHasActual ? h('span', { class: 'pred-peak-actual', text: `Actual: ${money(pDay.actual_sales)}` }) : null
       ),
-      h('p', { class: 'pred-peak-sub', text: 'Strongest weekly volume based on historical day-of-week sales distribution.' })
+      h('p', {
+        class: 'pred-peak-sub',
+        text: (_predPeriod === 'daily')
+          ? 'Expected and recorded sales summary for the selected date.'
+          : 'Highest expected-sales day within the selected forecast horizon.'
+      })
     );
     grid.append(dayCard);
 
-    // 3. Peak Months Card
-    const monthActualText = pMonth.actual_sales !== null && pMonth.actual_sales !== undefined
-      ? ` | Actual: ${money(pMonth.actual_sales)}`
-      : '';
-    const monthCardTitle = (_predPeriod === 'month') ? 'Target Monthly Horizon' : 'Peak Seasonal Month';
-    const monthCardBadge = (_predPeriod === 'month') ? 'Selected Month' : 'Annual Peak';
+    // 3. Selected Month / Peak Sales Month
+    const monthTitle = (_predPeriod === 'month') ? 'Selected Month' : 'Peak Sales Month';
+    const monthHasActual = (pMonth.actual_sales !== null && pMonth.actual_sales !== undefined);
     const monthCard = h('div', { class: 'pred-peak-card' },
       h('div', { class: 'pred-peak-head' },
-        h('div', { class: 'pred-peak-icon-title' },
-          h('div', { class: 'pred-peak-icon', html: '☀️' }),
-          h('span', { class: 'pred-peak-title', text: monthCardTitle })
-        ),
-        h('span', { class: 'pred-peak-badge', text: monthCardBadge })
+        h('span', { class: 'pred-peak-title', text: monthTitle }),
+        h('span', { class: 'pred-peak-badge', text: (_predPeriod === 'month') ? 'Selected Period' : 'Expected Sales' })
       ),
       h('span', { class: 'pred-peak-highlight', text: pMonth.month_name || 'No monthly data' }),
-      h('div', { class: 'pred-peak-meta' },
-        h('span', { text: `Expected: ${money(pMonth.expected_sales || 0)}${monthActualText}` })
+      h('div', { class: 'pred-peak-meta pred-peak-meta-stack' },
+        h('span', { text: `Expected: ${money(pMonth.expected_sales || 0)}` }),
+        monthHasActual ? h('span', { class: 'pred-peak-actual', text: `Actual: ${money(pMonth.actual_sales)}` }) : null
       ),
-      h('p', { class: 'pred-peak-sub', text: 'Seasonal demand surges driven by summer thirst quenchers and holiday celebrations.' })
+      h('p', {
+        class: 'pred-peak-sub',
+        text: (_predPeriod === 'month')
+          ? 'Expected and recorded sales for the selected calendar month.'
+          : 'Identifies the highest expected-sales month for the year based on historical monthly patterns.'
+      })
     );
     grid.append(monthCard);
 
-    container.append(grid);
+    sec.append(grid);
+    container.append(sec);
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 3: Products Sold (Demand Ranking & Contribution)
+   *  Section 5: Product Demand Forecast
    * ------------------------------------------------------------------ */
   function renderProductsSoldSection(container, prods) {
     const items = prods.items || [];
     const macroCats = prods.macro_categories || {};
     const totExpectedUnits = prods.total_expected_units || 0;
     const totActualUnits = prods.total_actual_units;
+    const topHistProd = items.length > 0 ? items[0] : null;
 
     const card = h('div', { class: 'pred-table-card' });
 
-    const prodSubText = (totActualUnits !== null && totActualUnits !== undefined)
-      ? `Projected Volume: ${totExpectedUnits.toLocaleString()} units | Actual Sold: ${Number(totActualUnits).toLocaleString()} units`
-      : `Projected Volume: ${totExpectedUnits.toLocaleString()} units across menu items`;
+    let detailToggleBtn;
+    detailToggleBtn = h('button', {
+      type: 'button',
+      class: `btn ghost small pred-detail-btn${_showDetailedProducts ? ' active' : ''}`,
+      'aria-pressed': _showDetailedProducts ? 'true' : 'false',
+      text: _showDetailedProducts ? 'Simple View' : 'Detailed View',
+      onclick: () => {
+        _showDetailedProducts = !_showDetailedProducts;
+        detailToggleBtn.textContent = _showDetailedProducts ? 'Simple View' : 'Detailed View';
+        detailToggleBtn.classList.toggle('active', _showDetailedProducts);
+        detailToggleBtn.setAttribute('aria-pressed', _showDetailedProducts ? 'true' : 'false');
+        filterProductsTable(card, items);
+      }
+    });
 
-    // Table Header Toolbar
-    const toolbar = h('div', { class: 'pred-table-toolbar' },
-      h('div', { class: 'chart-panel-title-wrap' },
-        h('span', { class: 'chart-panel-title', text: 'Products Sold · Demand Ranking & Unit Projections' }),
-        h('span', { class: 'chart-panel-subtitle', text: prodSubText })
-      ),
+    const controls = h('div', { class: 'pred-toolbar-controls' },
       h('input', {
+        id: 'predProdSearch',
         type: 'text',
         class: 'pred-search-input',
         placeholder: 'Search product or category...',
@@ -636,28 +840,71 @@ window.CafeFlow = window.CafeFlow || {};
           _prodFilterQuery = e.target.value.toLowerCase().trim();
           filterProductsTable(card, items);
         }
-      })
+      }),
+      detailToggleBtn
+    );
+
+    const toolbar = h('div', { class: 'pred-table-toolbar' },
+      h('div', { class: 'chart-panel-title-wrap' },
+        h('span', { class: 'chart-panel-title', text: 'Product Demand Forecast' }),
+        h('span', { class: 'chart-panel-subtitle', text: 'Estimated product quantities for the selected period, based on historical purchasing patterns.' })
+      ),
+      controls
     );
     card.append(toolbar);
 
-    // Macro-Category Summary Chips
+    // Compact Summary Metrics
+    const summaryBar = h('div', { class: 'pred-mats-summary-bar' },
+      h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Total Expected Units' }),
+        h('span', { class: 'pred-mats-kpi-val', text: Number(totExpectedUnits).toLocaleString() })
+      ),
+      h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Actual Units Sold' }),
+        h('span', {
+          class: 'pred-mats-kpi-val',
+          style: (totActualUnits !== null && totActualUnits !== undefined) ? 'color: var(--green);' : 'color: var(--muted);',
+          text: (totActualUnits !== null && totActualUnits !== undefined) ? Number(totActualUnits).toLocaleString() : 'No recorded sales'
+        })
+      ),
+      topHistProd ? h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Historically Top-Selling Product' }),
+        h('span', {
+          class: 'pred-mats-kpi-val',
+          text: topHistProd.share_pct !== null && topHistProd.share_pct !== undefined
+            ? `${topHistProd.name} (${topHistProd.share_pct}% unit share)`
+            : topHistProd.name
+        })
+      ) : null
+    );
+    card.append(summaryBar);
+
+    // Historical Sales Mix by Category
     const catKeys = Object.keys(macroCats);
     if (catKeys.length > 0) {
-      const catBar = h('div', { style: 'display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 18px; background: var(--surface-sub); border-bottom: 1px solid var(--line);' },
-        ...catKeys.map(k => {
-          const cat = macroCats[k] || {};
-          return h('div', { style: 'font-size: 11.5px; padding: 4px 10px; border-radius: 999px; background: var(--surface-card); border: 1px solid var(--line); color: var(--ink);' },
-            h('strong', { text: `${k}: ` }),
-            h('span', { style: 'color: var(--caramel); font-weight: 700;', text: `${cat.share_pct || 0}% share` })
-          );
-        })
+      const catBar = h('div', { class: 'pred-cat-mix-bar' },
+        h('div', { class: 'pred-cat-mix-head' },
+          h('span', { class: 'pred-cat-mix-title', text: 'Historical Sales Mix by Category' }),
+          h('span', { class: 'pred-cat-mix-sub', text: 'Historical product revenue distribution' })
+        ),
+        h('div', { class: 'pred-cat-mix-pills' },
+          ...catKeys.map(k => {
+            const cat = macroCats[k] || {};
+            return h('div', { class: 'pred-cat-pill' },
+              h('strong', { text: `${k}: ` }),
+              h('span', { class: 'pred-cat-pill-pct', text: `${cat.share_pct ?? 0}%` })
+            );
+          })
+        )
       );
       card.append(catBar);
     }
 
-    // Products Table Container
     const tableWrap = h('div', { id: 'predProductsTableWrap', class: 'pred-table-scroll' });
     card.append(tableWrap);
+
+    const noteEl = h('div', { id: 'predProductsNote', class: 'pred-table-note' });
+    card.append(noteEl);
 
     filterProductsTable(card, items);
     container.append(card);
@@ -665,8 +912,15 @@ window.CafeFlow = window.CafeFlow || {};
 
   function filterProductsTable(card, items) {
     const wrap = card.querySelector('#predProductsTableWrap');
+    const noteEl = card.querySelector('#predProductsNote');
     if (!wrap) return;
     wrap.innerHTML = '';
+
+    if (noteEl) {
+      noteEl.textContent = _showDetailedProducts
+        ? 'Historical Rank reflects past units sold. Expected Units uses whole-unit allocation (0 on short periods reflects rounding, not zero demand). Estimated Product Revenue sums allocated units × menu price and may differ from the main Sales Forecast.'
+        : 'Historical Rank reflects past quantities sold. Expected Units uses whole-unit allocation; 0 units on shorter periods reflects rounding rather than zero product demand.';
+    }
 
     const filtered = items.filter(it => {
       if (!_prodFilterQuery) return true;
@@ -680,43 +934,63 @@ window.CafeFlow = window.CafeFlow || {};
       return;
     }
 
-    const table = h('table', { class: 'table', style: 'margin: 0;' },
-      h('thead', {},
-        h('tr', {},
-          h('th', { style: 'width: 60px;', text: 'Rank' }),
+    const headers = _showDetailedProducts
+      ? [
+          h('th', { style: 'width: 90px;', text: 'Historical Rank' }),
           h('th', { text: 'Product Name' }),
           h('th', { text: 'Category' }),
           h('th', { class: 'num', text: 'Unit Price' }),
           h('th', { class: 'num', text: 'Expected Units' }),
-          h('th', { class: 'num', text: 'Projected Revenue' }),
-          h('th', { class: 'num', text: 'Demand Share' }),
-          h('th', { class: 'num', text: 'Actual Sold' })
-        )
-      ),
-      h('tbody', {},
-        ...filtered.map(p => {
-          const actUnitsText = (p.actual_units !== null && p.actual_units !== undefined)
-            ? `${p.actual_units} units`
-            : '—';
+          h('th', { class: 'num', text: 'Estimated Product Revenue' }),
+          h('th', { class: 'num', text: 'Historical Unit Share' }),
+          h('th', { class: 'num', text: 'Actual Units Sold' })
+        ]
+      : [
+          h('th', { style: 'width: 110px;', text: 'Historical Rank' }),
+          h('th', { text: 'Product Name' }),
+          h('th', { class: 'num', text: 'Expected Units' }),
+          h('th', { class: 'num', text: 'Actual Units Sold' })
+        ];
 
-          return h('tr', {},
-            h('td', { style: 'font-weight: 800; color: var(--caramel);', text: `#${p.rank || '—'}` }),
-            h('td', { style: 'font-weight: 700;', text: p.name }),
-            h('td', { style: 'color: var(--muted); font-size: 12px;', text: p.category || 'Standard' }),
-            h('td', { class: 'num', text: money(p.unit_price) }),
-            h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: `${p.expected_units} units` }),
-            h('td', { class: 'num', style: 'font-weight: 700; color: var(--caramel);', text: money(p.expected_revenue) }),
-            h('td', { class: 'num', text: `${p.share_pct}%` }),
-            h('td', { class: 'num', style: p.actual_units ? 'font-weight: 700; color: var(--green);' : 'color: var(--muted);', text: actUnitsText })
-          );
-        })
-      )
+    const rows = filtered.map(p => {
+      const actUnitsText = (p.actual_units !== null && p.actual_units !== undefined)
+        ? Number(p.actual_units).toLocaleString()
+        : '—';
+      const expUnitsText = Number(p.expected_units || 0).toLocaleString();
+
+      if (_showDetailedProducts) {
+        return h('tr', {},
+          h('td', { style: 'font-weight: 800; color: var(--caramel);', text: `#${p.rank || '—'}` }),
+          h('td', { style: 'font-weight: 700;', text: p.name }),
+          h('td', { style: 'color: var(--muted); font-size: 12px;', text: p.category || 'Standard' }),
+          h('td', { class: 'num', text: money(p.unit_price) }),
+          h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: expUnitsText }),
+          h('td', { class: 'num', style: 'font-weight: 700; color: var(--caramel);', text: money(p.expected_revenue) }),
+          h('td', { class: 'num', text: `${p.share_pct}%` }),
+          h('td', { class: 'num', style: p.actual_units ? 'font-weight: 700; color: var(--green);' : 'color: var(--muted);', text: actUnitsText })
+        );
+      }
+
+      return h('tr', {},
+        h('td', { style: 'font-weight: 800; color: var(--caramel);', text: `#${p.rank || '—'}` }),
+        h('td', {},
+          h('div', { style: 'font-weight: 700;', text: p.name }),
+          h('div', { class: 'pred-sub-cell', text: p.category || 'Standard' })
+        ),
+        h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: expUnitsText }),
+        h('td', { class: 'num', style: p.actual_units ? 'font-weight: 700; color: var(--green);' : 'color: var(--muted);', text: actUnitsText })
+      );
+    });
+
+    const table = h('table', { class: `table${_showDetailedProducts ? '' : ' pred-table-compact'}`, style: 'margin: 0;' },
+      h('thead', {}, h('tr', {}, ...headers)),
+      h('tbody', {}, ...rows)
     );
     wrap.append(table);
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 4: Materials / Ingredients Consumed (Recipe Engine Driven)
+   *  Section 6: Inventory & Ingredient Forecast
    * ------------------------------------------------------------------ */
   function renderMaterialsConsumedSection(container, mats) {
     const summary = mats.summary || {};
@@ -724,26 +998,45 @@ window.CafeFlow = window.CafeFlow || {};
 
     const card = h('div', { class: 'pred-table-card' });
 
-    // Table Header Toolbar
-    const toolbar = h('div', { class: 'pred-table-toolbar' },
-      h('div', { class: 'chart-panel-title-wrap' },
-        h('span', { class: 'chart-panel-title', text: 'Materials & Ingredients Consumed · Centralized Recipe Engine' }),
-        h('span', { class: 'chart-panel-subtitle', text: 'Exact raw material burn calculated from menu recipes and projected customer orders' })
-      ),
+    let detailToggleBtn;
+    detailToggleBtn = h('button', {
+      type: 'button',
+      class: `btn ghost small pred-detail-btn${_showDetailedMaterials ? ' active' : ''}`,
+      'aria-pressed': _showDetailedMaterials ? 'true' : 'false',
+      text: _showDetailedMaterials ? 'Simple View' : 'Detailed View',
+      onclick: () => {
+        _showDetailedMaterials = !_showDetailedMaterials;
+        detailToggleBtn.textContent = _showDetailedMaterials ? 'Simple View' : 'Detailed View';
+        detailToggleBtn.classList.toggle('active', _showDetailedMaterials);
+        detailToggleBtn.setAttribute('aria-pressed', _showDetailedMaterials ? 'true' : 'false');
+        filterMaterialsTable(card, items);
+      }
+    });
+
+    const controls = h('div', { class: 'pred-toolbar-controls' },
       h('input', {
+        id: 'predMatSearch',
         type: 'text',
         class: 'pred-search-input',
-        placeholder: 'Search raw ingredient...',
+        placeholder: 'Search ingredient or supply...',
         value: _matFilterQuery,
         oninput: (e) => {
           _matFilterQuery = e.target.value.toLowerCase().trim();
           filterMaterialsTable(card, items);
         }
-      })
+      }),
+      detailToggleBtn
+    );
+
+    const toolbar = h('div', { class: 'pred-table-toolbar' },
+      h('div', { class: 'chart-panel-title-wrap' },
+        h('span', { class: 'chart-panel-title', text: 'Inventory & Ingredient Forecast' }),
+        h('span', { class: 'chart-panel-subtitle', text: 'Estimated ingredient and packaging requirements based on projected product demand and existing recipes.' })
+      ),
+      controls
     );
     card.append(toolbar);
 
-    // High-Level Ingredient Consumption Bar
     const summaryBar = h('div', { class: 'pred-mats-summary-bar' },
       h('div', { class: 'pred-mats-kpi' },
         h('span', { class: 'pred-mats-kpi-label', text: 'Espresso Beans' }),
@@ -759,10 +1052,10 @@ window.CafeFlow = window.CafeFlow || {};
       ),
       h('div', { class: 'pred-mats-kpi' },
         h('span', { class: 'pred-mats-kpi-label', text: 'Lids & Straws' }),
-        h('span', { class: 'pred-mats-kpi-val', text: `${(summary.total_lids_pcs || 0) + (summary.total_straws_pcs || 0)} pcs` })
+        h('span', { class: 'pred-mats-kpi-val', text: `${((summary.total_lids_pcs || 0) + (summary.total_straws_pcs || 0)).toLocaleString()} pcs` })
       ),
       h('div', { class: 'pred-mats-kpi' },
-        h('span', { class: 'pred-mats-kpi-label', text: 'Reorder Alerts' }),
+        h('span', { class: 'pred-mats-kpi-label', text: 'Stock Alerts' }),
         h('span', {
           class: 'pred-mats-kpi-val',
           style: (summary.critical_items_count > 0) ? 'color: var(--red);' : 'color: var(--green);',
@@ -772,9 +1065,13 @@ window.CafeFlow = window.CafeFlow || {};
     );
     card.append(summaryBar);
 
-    // Materials Table Container
     const tableWrap = h('div', { id: 'predMaterialsTableWrap', class: 'pred-table-scroll' });
     card.append(tableWrap);
+
+    card.append(h('div', {
+      class: 'pred-table-note',
+      text: 'Current Stock reflects live inventory as of now (not historical inventory for past dates). Estimated Days of Stock are projections based on recipe demand only (excluding waste) and are not guaranteed stockout dates.'
+    }));
 
     filterMaterialsTable(card, items);
     container.append(card);
@@ -791,89 +1088,177 @@ window.CafeFlow = window.CafeFlow || {};
     });
 
     if (filtered.length === 0) {
-      wrap.append(h('div', { style: 'padding: 24px; text-align: center; color: var(--muted);', text: 'No raw materials match the search filter.' }));
+      wrap.append(h('div', { style: 'padding: 24px; text-align: center; color: var(--muted);', text: 'No ingredients or supplies match the search filter.' }));
       return;
     }
 
-    const table = h('table', { class: 'table', style: 'margin: 0;' },
-      h('thead', {},
-        h('tr', {},
-          h('th', { text: 'Raw Ingredient' }),
-          h('th', { text: 'Unit' }),
-          h('th', { class: 'num', text: 'Expected Consumption' }),
+    const headers = _showDetailedMaterials
+      ? [
+          h('th', { text: 'Ingredient or Supply' }),
+          h('th', { text: 'Unit of Measurement' }),
+          h('th', { class: 'num', text: 'Estimated Usage' }),
           h('th', { class: 'num', text: 'Actual Amount Used' }),
-          h('th', { class: 'num', text: 'Current In-Stock' }),
-          h('th', { class: 'num', text: 'Daily Burn Rate' }),
-          h('th', { class: 'num', text: 'Days Until Stockout' }),
+          h('th', { class: 'num', text: 'Current Stock' }),
+          h('th', { class: 'num', text: 'Estimated Daily Usage' }),
+          h('th', { class: 'num', text: 'Estimated Days of Stock' }),
           h('th', { text: 'Stock Status' })
-        )
-      ),
-      h('tbody', {},
-        ...filtered.map(m => {
-          const actText = (m.actual_amount !== null && m.actual_amount !== undefined)
-            ? `${Number(m.actual_amount).toLocaleString()} ${m.unit_measure}`
-            : '—';
+        ]
+      : [
+          h('th', { text: 'Ingredient or Supply' }),
+          h('th', { class: 'num', text: 'Estimated Usage' }),
+          h('th', { class: 'num', text: 'Current Stock' }),
+          h('th', { class: 'num', text: 'Estimated Days of Stock' }),
+          h('th', { text: 'Stock Status' })
+        ];
 
-          const daysRemain = (m.days_until_stockout !== null && m.days_until_stockout !== undefined)
-            ? Number(m.days_until_stockout)
-            : 999;
-          const daysText = daysRemain >= 90 ? '> 90 days' : `${daysRemain.toFixed(1)} days`;
+    const rows = filtered.map(m => {
+      const actText = (m.actual_amount !== null && m.actual_amount !== undefined)
+        ? `${Number(m.actual_amount).toLocaleString()} ${m.unit_measure}`
+        : '—';
 
-          return h('tr', {},
-            h('td', { style: 'font-weight: 700;', text: m.name }),
-            h('td', { style: 'color: var(--muted); font-size: 12px;', text: m.unit_measure }),
-            h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: `${Number(m.expected_amount).toLocaleString()} ${m.unit_measure}` }),
-            h('td', { class: 'num', style: m.actual_amount ? 'font-weight: 700; color: var(--green);' : 'color: var(--muted);', text: actText }),
-            h('td', { class: 'num', text: `${Number(m.current_stock).toLocaleString()} ${m.unit_measure}` }),
-            h('td', { class: 'num', text: `${Number(m.daily_burn_rate).toFixed(1)} / day` }),
-            h('td', {
-              class: 'num',
-              style: daysRemain < 7 ? 'color: var(--red); font-weight: 800;' : 'font-weight: 700;',
-              text: daysText
-            }),
-            h('td', {},
-              h('span', { class: `stock-badge ${m.status_class || 'healthy'}`, text: m.status || 'Healthy' })
-            )
-          );
-        })
-      )
+      const burnRate = (m.daily_burn_rate !== null && m.daily_burn_rate !== undefined) ? Number(m.daily_burn_rate) : 0;
+      const hasDaysEstimate = (burnRate > 0) && (m.days_until_stockout !== null && m.days_until_stockout !== undefined);
+      const daysRemain = hasDaysEstimate ? Number(m.days_until_stockout) : null;
+      const daysText = !hasDaysEstimate
+        ? 'Unavailable'
+        : (daysRemain >= 90 ? '> 90 days (proj.)' : `${daysRemain.toFixed(1)} days (proj.)`);
+      const daysStyle = !hasDaysEstimate
+        ? 'color: var(--muted);'
+        : (daysRemain < 7 ? 'color: var(--red); font-weight: 800;' : 'font-weight: 700;');
+
+      if (_showDetailedMaterials) {
+        return h('tr', {},
+          h('td', { style: 'font-weight: 700;', text: m.name }),
+          h('td', { style: 'color: var(--muted); font-size: 12px;', text: m.unit_measure }),
+          h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: `${Number(m.expected_amount).toLocaleString()} ${m.unit_measure}` }),
+          h('td', { class: 'num', style: m.actual_amount ? 'font-weight: 700; color: var(--green);' : 'color: var(--muted);', text: actText }),
+          h('td', { class: 'num', text: `${Number(m.current_stock).toLocaleString()} ${m.unit_measure}` }),
+          h('td', { class: 'num', text: `${burnRate.toFixed(1)} / day` }),
+          h('td', { class: 'num', style: daysStyle, text: daysText }),
+          h('td', {}, h('span', { class: `stock-badge ${m.status_class || 'healthy'}`, text: m.status || 'Healthy' }))
+        );
+      }
+
+      return h('tr', {},
+        h('td', { style: 'font-weight: 700;', text: m.name }),
+        h('td', { class: 'num', style: 'font-weight: 800; color: var(--ink);', text: `${Number(m.expected_amount).toLocaleString()} ${m.unit_measure}` }),
+        h('td', { class: 'num', text: `${Number(m.current_stock).toLocaleString()} ${m.unit_measure}` }),
+        h('td', { class: 'num', style: daysStyle, text: daysText }),
+        h('td', {}, h('span', { class: `stock-badge ${m.status_class || 'healthy'}`, text: m.status || 'Healthy' }))
+      );
+    });
+
+    const table = h('table', { class: `table${_showDetailedMaterials ? '' : ' pred-table-compact'}`, style: 'margin: 0;' },
+      h('thead', {}, h('tr', {}, ...headers)),
+      h('tbody', {}, ...rows)
     );
     wrap.append(table);
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 5: Forecasting Model Transparency & Accuracy Audit
+   *  Section 7: Forecast Method & Reliability
    * ------------------------------------------------------------------ */
   function renderModelAuditSection(container, evalData) {
+    const algoName = evalData.algorithm || 'Multi-Seasonal Decomposition & Linear Trend Regression';
+    const hasAccuracy = (evalData.accuracy_pct !== null && evalData.accuracy_pct !== undefined);
+    const hasWape = (evalData.wape_pct !== null && evalData.wape_pct !== undefined);
+    const hasMae = (evalData.mae !== null && evalData.mae !== undefined);
+    const trainDays = (evalData.training_days !== null && evalData.training_days !== undefined) ? `${evalData.training_days}` : '0';
+    const cutoffStr = evalData.observation_cutoff || 'latest record';
+
     const sec = h('div', { class: 'pred-explain-section', style: 'margin-bottom: 24px;' });
 
-    const head = h('div', { class: 'chart-panel-head' },
-      h('span', { class: 'chart-panel-title', text: 'Forecasting Model & Accuracy Audit' }),
-      h('span', { class: 'chart-panel-subtitle', text: 'Domain-aware mathematical calibration and hold-out evaluation diagnostics' })
-    );
-    sec.append(head);
+    let detailsPanel;
+    let toggleBtn;
+    toggleBtn = h('button', {
+      type: 'button',
+      class: `btn ghost small pred-detail-btn${_showMethodDetails ? ' active' : ''}`,
+      'aria-expanded': _showMethodDetails ? 'true' : 'false',
+      text: _showMethodDetails ? 'Hide Technical Details' : 'Show Technical Details',
+      onclick: () => {
+        _showMethodDetails = !_showMethodDetails;
+        if (detailsPanel) detailsPanel.hidden = !_showMethodDetails;
+        toggleBtn.textContent = _showMethodDetails ? 'Hide Technical Details' : 'Show Technical Details';
+        toggleBtn.classList.toggle('active', _showMethodDetails);
+        toggleBtn.setAttribute('aria-expanded', _showMethodDetails ? 'true' : 'false');
+      }
+    });
 
-    const grid = h('div', { class: 'pred-explain-grid' },
-      h('div', { class: 'pred-explain-card' },
-        h('span', { class: 'pred-explain-title', text: '1. Hold-Out Validation' }),
-        h('p', { class: 'pred-explain-desc', text: (evalData.accuracy_pct !== null && evalData.accuracy_pct !== undefined)
-          ? `Chronological walk-forward hold-out test demonstrates ${evalData.accuracy_pct}% forecasting accuracy (WAPE: ${evalData.wape_pct ?? 'N/A'}%, Mean Absolute Error: ${money(evalData.mae ?? 0)}).`
-          : 'Insufficient historical days for walk-forward hold-out validation.' })
+    sec.append(renderSectionHeader(
+      'Forecast Method & Reliability',
+      algoName,
+      toggleBtn
+    ));
+
+    // Concise default evaluation summary strip
+    const summaryBar = h('div', { class: 'pred-mats-summary-bar' },
+      h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Historical Forecast Evaluation Score' }),
+        h('span', {
+          class: 'pred-mats-kpi-val',
+          style: hasAccuracy ? 'color: var(--caramel);' : 'color: var(--muted);',
+          text: hasAccuracy ? `${evalData.accuracy_pct}%` : 'Unavailable'
+        })
       ),
-      h('div', { class: 'pred-explain-card' },
-        h('span', { class: 'pred-explain-title', text: '2. Multi-Seasonal Decomposition' }),
-        h('p', { class: 'pred-explain-desc', text: `Calibrated across ${evalData.training_days ?? 0} training days${evalData.has_full_year_history === false ? ' (partial-year history — multi-year annual seasonality not yet established)' : ''}. Decomposes baseline sales (${evalData.grand_daily_mean !== null && evalData.grand_daily_mean !== undefined ? money(evalData.grand_daily_mean) : 'N/A'}) with Day-of-Week cadence, Month-of-Year factors, and 60-day linear momentum.` })
+      h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Weighted Forecast Error (WAPE)' }),
+        h('span', { class: 'pred-mats-kpi-val', text: hasWape ? `${evalData.wape_pct}%` : 'Unavailable' })
       ),
-      h('div', { class: 'pred-explain-card' },
-        h('span', { class: 'pred-explain-title', text: '3. Quincena Payday Effect' }),
-        h('p', { class: 'pred-explain-desc', text: `Measured ${evalData.payday_lift_pct !== null && evalData.payday_lift_pct !== undefined ? `+${evalData.payday_lift_pct}%` : 'N/A'} demand lift on 15th and 30th/31st payroll dates, capturing bi-weekly beverage consumption spikes.` })
+      h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Average Forecast Error (MAE)' }),
+        h('span', { class: 'pred-mats-kpi-val', text: hasMae ? money(evalData.mae) : 'Unavailable' })
       ),
-      h('div', { class: 'pred-explain-card' },
-        h('span', { class: 'pred-explain-title', text: '4. Outlier Handling' }),
-        h('p', { class: 'pred-explain-desc', text: 'Interquartile Range (IQR) winsorization safely neutralizes extreme one-off bulk catering spikes and typhoon store closures without distorting baseline trend integrity.' })
+      h('div', { class: 'pred-mats-kpi' },
+        h('span', { class: 'pred-mats-kpi-label', text: 'Historical Data Coverage' }),
+        h('span', { class: 'pred-mats-kpi-val', text: `${trainDays} operating days` })
       )
     );
-    sec.append(grid);
+    sec.append(summaryBar);
+
+    const historyLimitation = (evalData.has_full_year_history === false || evalData.has_yoy_data === false)
+      ? ` Limited history note: Fewer than 360 calendar days / no prior-year history are present up to ${cutoffStr}, so multi-year seasonal patterns are not yet established.`
+      : '';
+
+    sec.append(h('div', { class: 'pred-table-note' },
+      h('span', { text: `Forecasts are estimates based on available historical records. Actual business performance may differ.${historyLimitation}` })
+    ));
+
+    // Expandable technical details
+    detailsPanel = h('div', { class: 'pred-method-details', hidden: !_showMethodDetails },
+      h('div', { class: 'pred-explain-grid' },
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Historical Forecast Evaluation Score & WAPE' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: hasAccuracy
+              ? `The reported ${evalData.accuracy_pct}% score equals 100% minus WAPE (${hasWape ? `${evalData.wape_pct}%` : 'N/A'}), measuring total absolute prediction error relative to total sales in the evaluated hold-out sample. It is not a guarantee or probability of future accuracy.`
+              : 'Insufficient historical operating days to compute a hold-out evaluation score.'
+          })
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Historical Evaluation Method' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: `Evaluated chronologically on a trailing hold-out slice using the model's historical baseline, day-of-week, monthly, and payday components (recent trend slope and recipe usage are not scored inside hold-out). Average Forecast Error (MAE): ${hasMae ? money(evalData.mae) : 'Unavailable'} per evaluated day.`
+          })
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Unusual Sales Adjustments' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: 'During calibration, the forecasting model uses interquartile range (IQR) bounds to limit the influence of unusually high or low historical daily sales without changing saved transaction records.'
+          })
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('span', { class: 'pred-explain-title', text: 'Algorithm & Historical Viewing Note' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: `Algorithm: ${algoName}. Forecasts for past target dates may use records collected after those dates up to the calibration cutoff (${cutoffStr}).`
+          })
+        )
+      )
+    );
+    sec.append(detailsPanel);
 
     container.append(sec);
   }
