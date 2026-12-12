@@ -1043,7 +1043,9 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
             'logged_count' => 0,
             'items' => [],
             'total_cost_cents' => 0,
+            'total_cost_php' => 0.00,
             'total_income_loss_cents' => 0,
+            'total_income_loss_php' => 0.00,
         ];
     }
 
@@ -1056,7 +1058,9 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
             'logged_count' => 0,
             'items' => [],
             'total_cost_cents' => 0,
+            'total_cost_php' => 0.00,
             'total_income_loss_cents' => 0,
+            'total_income_loss_php' => 0.00,
             'note' => 'Waste was already recorded for this transaction.',
         ];
     }
@@ -1080,28 +1084,26 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
 
     $wastedByUserId = ($userId > 0) ? $userId : null;
 
-    // Prefer immutable order_ingredients snapshot if recorded at completion
-    $snapshotRows = [];
-    try {
-        $snapStmt = $pdo->prepare('SELECT item_id, item_name, unit_measure, amount_used FROM order_ingredients WHERE transaction_id = ?');
-        $snapStmt->execute([$transactionId]);
-        $snapshotRows = $snapStmt->fetchAll();
-    } catch (Throwable) {
-        $snapshotRows = [];
-    }
+    $reason = substr($reason, 0, 255);
+
+    // Prefer immutable order_ingredients snapshot recorded at checkout/completion (column is `unit`).
+    // Querying cleanly avoids aborting PostgreSQL transactions on missing columns.
+    $snapStmt = $pdo->prepare('SELECT item_id, item_name, unit AS unit_measure, amount_used FROM order_ingredients WHERE transaction_id = ? ORDER BY id ASC');
+    $snapStmt->execute([$transactionId]);
+    $snapshotRows = $snapStmt->fetchAll();
 
     if (!empty($snapshotRows)) {
         $firstItem = $items[0] ?? [];
         $firstPId = $firstItem['product_id'] ?? null;
-        $firstName = !empty($firstItem['base_name']) ? $firstItem['base_name'] : ($firstItem['product_name'] ?? 'Order Snapshot');
+        $firstName = substr((string) (!empty($firstItem['base_name']) ? $firstItem['base_name'] : ($firstItem['product_name'] ?? 'Order Snapshot')), 0, 100);
         $firstSizeCode = $firstItem['size_code'] ?? null;
         $firstSizeLabel = $firstItem['size_label'] ?? null;
         $firstQty = max(1, (int) ($firstItem['quantity'] ?? 1));
 
         foreach ($snapshotRows as $sr) {
             $itemId = (int) $sr['item_id'];
-            $itemName = (string) $sr['item_name'];
-            $unit = (string) $sr['unit_measure'];
+            $itemName = substr((string) $sr['item_name'], 0, 100);
+            $unit = substr((string) $sr['unit_measure'], 0, 20);
             $amount = (float) $sr['amount_used'];
             $costCents = estimate_ingredient_cost_cents($itemName, $unit, $amount);
             $costPhp = round($costCents / 100, 2);
@@ -1154,8 +1156,8 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
 
             foreach ($cons as $c) {
                 $itemId = (int) $c['item_id'];
-                $itemName = (string) $c['name'];
-                $unit = (string) $c['unit'];
+                $itemName = substr((string) $c['name'], 0, 100);
+                $unit = substr((string) $c['unit'], 0, 20);
                 $amount = (float) $c['amount'];
                 $costCents = estimate_ingredient_cost_cents($itemName, $unit, $amount);
                 $costPhp = round($costCents / 100, 2);
@@ -1163,7 +1165,7 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
                 $insertStmt->execute([
                     $transactionId,
                     $pId,
-                    $baseName,
+                    substr((string) $baseName, 0, 100),
                     $sizeCode,
                     $sizeLabel,
                     $qty,
@@ -1223,10 +1225,14 @@ function record_order_waste(PDO $pdo, int $transactionId, int $userId, string $r
  */
 function waste_increment_summary(PDO $pdo, float $amountWasted, int $costCents, int $incomeLossCents = 0): void
 {
+    $isPg = db_is_pgsql($pdo);
+    $useSavepoint = $isPg && $pdo->inTransaction();
     try {
+        if ($useSavepoint) {
+            $pdo->exec('SAVEPOINT cafeflow_waste_summary');
+        }
         $nowExpr = db_now_expr($pdo);
         $hourExpr = db_current_hour_expr($pdo);
-        $isPg = db_is_pgsql($pdo);
 
         foreach (
             [
@@ -1269,7 +1275,18 @@ function waste_increment_summary(PDO $pdo, float $amountWasted, int $costCents, 
             }
             $pdo->prepare($sql)->execute([$amountWasted, $costCents, $incomeLossCents]);
         }
+        if ($useSavepoint) {
+            $pdo->exec('RELEASE SAVEPOINT cafeflow_waste_summary');
+        }
     } catch (Throwable $summaryErr) {
+        if ($useSavepoint && $pdo->inTransaction()) {
+            try {
+                $pdo->exec('ROLLBACK TO SAVEPOINT cafeflow_waste_summary');
+                $pdo->exec('RELEASE SAVEPOINT cafeflow_waste_summary');
+            } catch (Throwable) {
+                // Ignore savepoint recovery failure
+            }
+        }
         error_log('[CafeFlow Waste Summary] ' . $summaryErr->getMessage());
     }
 }

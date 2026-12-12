@@ -288,8 +288,8 @@ window.CafeFlow = window.CafeFlow || {};
       });
       closeCancelOrderModal();
       toast(res.message || 'Order updated successfully.', 'success', 3500);
-      pollQueue();
-      if (window.CafeFlow.menu && window.CafeFlow.menu.loadMenu) {
+      if ($('#queueList')) pollQueue();
+      if ($('#menuGrid') && window.CafeFlow.menu && window.CafeFlow.menu.loadMenu) {
         window.CafeFlow.menu.loadMenu();
       }
       if (window.CafeFlow.state.currentView === 'report' && window.CafeFlow.reports && window.CafeFlow.reports.loadReportData) {

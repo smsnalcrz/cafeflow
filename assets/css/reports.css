@@ -1321,6 +1321,14 @@
   text-align: center;
 }
 
+.tx-actions-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
 /* Compact Action Button */
 .tx-split-card .tx-view-btn {
   padding: 3px 8px;
@@ -1340,6 +1348,31 @@
   color: #FFFFFF;
   border-color: var(--caramel, #C87D4B);
   box-shadow: 0 2px 6px rgba(200, 125, 75, 0.35);
+}
+
+.tx-split-card .tx-view-btn.tx-void-btn {
+  background: rgba(224, 82, 82, 0.12);
+  color: #e05252;
+  border-color: rgba(224, 82, 82, 0.35);
+}
+
+.tx-split-card .tx-view-btn.tx-void-btn:hover {
+  background: #c93b3b;
+  color: #FFFFFF;
+  border-color: #c93b3b;
+  box-shadow: 0 2px 6px rgba(201, 59, 59, 0.35);
+}
+
+:root:not([data-theme="dark"]) .tx-split-card .tx-view-btn.tx-void-btn {
+  background: rgba(201, 59, 59, 0.08);
+  color: #b82b2b;
+  border-color: rgba(201, 59, 59, 0.32);
+}
+
+:root:not([data-theme="dark"]) .tx-split-card .tx-view-btn.tx-void-btn:hover {
+  background: #c93b3b;
+  color: #FFFFFF;
+  border-color: #c93b3b;
 }
 
 /* Empty State inside Split Card */

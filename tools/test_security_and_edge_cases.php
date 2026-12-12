@@ -78,9 +78,10 @@ if ($baristaUser && $managerUser) {
     $wasteContent = file_get_contents(__DIR__ . '/../api/waste_api.php');
     reportTest("waste_api.php enforces authenticated role check (barista or manager)", str_contains($wasteContent, "require_role(['barista', 'manager'])"));
 
-    // Check that cancel_order completed voiding requires manager
+    // Check that cancel_order enforces staff role check and supports barista & manager completed voiding
     $cancelContent = file_get_contents(__DIR__ . '/../api/cancel_order.php');
-    reportTest("cancel_order.php completed order voiding strictly requires 'manager'", str_contains($cancelContent, "\$userRole !== 'manager'"));
+    reportTest("cancel_order.php enforces authenticated staff role check (barista or manager)", str_contains($cancelContent, "require_role(['barista', 'manager'])"));
+    reportTest("cancel_order.php allows both barista and manager to void completed orders", str_contains($cancelContent, "in_array(\$userRole, ['barista', 'manager', 'admin'], true)"));
 }
 
 // 1.3 CSRF Protection Token Check

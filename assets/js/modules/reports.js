@@ -2875,11 +2875,12 @@ window.CafeFlow = window.CafeFlow || {};
       );
     }
 
-    const isMgrOrAdmin = window.CafeFlowUser && (window.CafeFlowUser.role === 'manager' || window.CafeFlowUser.role === 'admin');
+    const userRole = String((currentUser && currentUser.role) || (window.CafeFlowUser && window.CafeFlowUser.role) || '').toLowerCase();
+    const canVoidRole = userRole === 'manager' || userRole === 'admin' || userRole === 'barista';
     function renderTxRow(tx) {
       const statusClass = (tx.status || 'completed').toLowerCase();
       const displayDateTime = tx.formatted_datetime || `${tx.formatted_date || ''} ${tx.formatted_time || ''}`.trim() || tx.formatted_time || '';
-      const canVoid = isMgrOrAdmin && statusClass === 'completed' && window.CafeFlow.queue && typeof window.CafeFlow.queue.openCancelOrderModal === 'function';
+      const canVoid = canVoidRole && statusClass === 'completed' && window.CafeFlow.queue && typeof window.CafeFlow.queue.openCancelOrderModal === 'function';
       return h('tr', {},
         h('td', { class: 'tx-no', text: tx.receipt_no }),
         h('td', { class: 'tx-datetime', title: displayDateTime, text: displayDateTime }),
@@ -2887,21 +2888,22 @@ window.CafeFlow = window.CafeFlow || {};
         h('td', {}, h('span', { class: 'status-tag ' + statusClass, text: tx.status || 'Completed' })),
         h('td', { class: 'num', style: 'font-weight:700;', text: money(tx.total_amount) }),
         h('td', { class: 'act' },
-          h('button', {
-            type: 'button',
-            class: 'tx-view-btn',
-            text: 'View Receipt',
-            title: `View E-Receipt for ${tx.receipt_no}`,
-            onclick: () => viewReceipt(tx.transaction_id)
-          }),
-          canVoid ? h('button', {
-            type: 'button',
-            class: 'tx-view-btn',
-            style: 'margin-left:6px; color:var(--red, #c93b3b); border-color:rgba(201,59,59,0.35);',
-            text: 'Void',
-            title: `Void Completed Order ${tx.receipt_no}`,
-            onclick: () => window.CafeFlow.queue.openCancelOrderModal(tx.transaction_id, 'Completed')
-          }) : null
+          h('div', { class: 'tx-actions-group' },
+            h('button', {
+              type: 'button',
+              class: 'tx-view-btn',
+              text: 'View Receipt',
+              title: `View E-Receipt for ${tx.receipt_no}`,
+              onclick: () => viewReceipt(tx.transaction_id)
+            }),
+            canVoid ? h('button', {
+              type: 'button',
+              class: 'tx-view-btn tx-void-btn',
+              text: 'Void',
+              title: `Void Completed Order ${tx.receipt_no}`,
+              onclick: () => window.CafeFlow.queue.openCancelOrderModal(tx.transaction_id, 'Completed')
+            }) : null
+          )
         )
       );
     }

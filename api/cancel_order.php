@@ -4,8 +4,8 @@
  * Body: { "transaction_id": 12, "reason": "Customer changed mind" }
  *
  * Handles order cancellation and voiding:
- * - Pending Orders: Can be cancelled by Barista or Manager. No inventory reversal needed.
- * - Completed Orders: Can only be voided by Manager. Safely restores consumed raw inventory.
+ * - Pending Orders: Can be cancelled by Barista or Manager. Restores unprepared reserved inventory.
+ * - Completed Orders: Can be voided by Barista or Manager. Logs consumed ingredients to Waste & Loss.
  * - Records cancellation timestamp, reason, and responsible user ID.
  * - Excluded from active sales reports and revenue calculations.
  */
@@ -13,8 +13,8 @@ require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
 require_once __DIR__ . '/../core/recipe_engine.php';
 
-// RBAC: Requires authenticated user
-$user = require_login();
+// RBAC: Requires authenticated staff (barista or manager)
+$user = require_role(['barista', 'manager']);
 $userRole = strtolower($user['role'] ?? '');
 $userId = (int) $user['user_id'];
 
@@ -76,9 +76,9 @@ try {
     $items = $itemsStmt->fetchAll();
 
     if ($currentStatus === 'Completed') {
-        // Only managers are authorized to void completed sales
-        if ($userRole !== 'manager') {
-            fail(403, 'Access denied: Only Managers are authorized to void completed transactions and issue inventory reversals.');
+        // Both Barista and Manager are authorized to void completed transactions
+        if (!in_array($userRole, ['barista', 'manager', 'admin'], true)) {
+            fail(403, 'Access denied: You are not authorized to void completed transactions.');
         }
 
         $newStatus = 'Voided';
