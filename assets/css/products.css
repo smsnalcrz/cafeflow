@@ -758,3 +758,15 @@
   color: var(--ink) !important;
   border-color: var(--line) !important;
 }
+[data-theme="dark"] .size-temp-select.temp-hot {
+  color: #FB923C;
+}
+[data-theme="dark"] .size-temp-select.temp-cold {
+  color: #60A5FA;
+}
+@media (max-width: 600px) {
+  [data-theme="dark"] .size-option-row .btn-remove-size {
+    background: rgba(220, 38, 38, 0.16);
+    color: #FCA5A5;
+  }
+}

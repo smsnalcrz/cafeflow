@@ -779,6 +779,7 @@
 
 .manual-waste-actions {
   display: flex !important;
+  flex-wrap: wrap !important;
   align-items: center !important;
   justify-content: flex-end !important;
   gap: 10px !important;
@@ -788,12 +789,13 @@
 }
 
 .manual-waste-inline-msg {
-  flex: 1 1 auto !important;
+  flex: 1 1 100% !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   text-align: left !important;
   padding: 6px 10px !important;
   border-radius: var(--radius-sm, 6px) !important;
+  overflow-wrap: anywhere !important;
 }
 
 .manual-waste-inline-msg.success {
@@ -1196,4 +1198,26 @@
 [data-theme="dark"] .manual-waste-close-btn:hover {
   color: #FAF7F2 !important;
   background: rgba(255, 255, 255, 0.1) !important;
+}
+[data-theme="dark"] .waste-pill.cost {
+  color: #FDBA74;
+}
+[data-theme="dark"] .combobox-empty-item:hover {
+  background: #2E221B !important;
+  color: #FAF7F2 !important;
+  border-color: var(--caramel) !important;
+}
+[data-theme="dark"] .manual-waste-checkbox-wrap input[type="checkbox"],
+[data-theme="dark"] .sheet-card input[type="checkbox"]#manualWasteDeductCheck {
+  accent-color: var(--caramel) !important;
+}
+[data-theme="dark"] .manual-waste-inline-msg.success {
+  background: rgba(56, 155, 114, 0.18) !important;
+  color: #6EE7B7 !important;
+  border-color: rgba(56, 155, 114, 0.38) !important;
+}
+[data-theme="dark"] .manual-waste-inline-msg.error {
+  background: rgba(224, 82, 82, 0.18) !important;
+  color: #FCA5A5 !important;
+  border-color: rgba(248, 113, 113, 0.38) !important;
 }

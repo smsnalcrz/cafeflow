@@ -341,7 +341,7 @@
   flex-direction: column;
   margin-bottom: 20px;
 }
-.chart-panel-head {
+#predictiveModal .chart-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -351,10 +351,10 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.pred-section-head {
+#predictiveModal .pred-section-head {
   align-items: flex-start;
 }
-.chart-panel-title-wrap {
+#predictiveModal .chart-panel-title-wrap {
   display: flex;
   flex-direction: column;
   gap: 3px;

@@ -125,6 +125,8 @@
   box-shadow: var(--shadow-lg);
   border: 1px solid var(--line);
   padding: 8px 0;
+  max-height: calc(100vh - var(--topbar-h) - 16px);
+  overflow-y: auto;
   z-index: 1000;
   animation: dropdown-in var(--dur-fast) var(--ease-out);
 }

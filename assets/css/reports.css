@@ -2237,6 +2237,7 @@
   box-shadow: var(--shadow-xs);
   padding: 16px 20px;
   margin-top: 18px;
+  overflow-x: auto;
 }
 .breakdown-header-wrap {
   display: flex;
@@ -2381,6 +2382,9 @@
 @media (max-width: 820px) {
   .top-sellers-body {
     grid-template-columns: 1fr;
+  }
+  .top-sellers-chart-box {
+    height: 240px;
   }
 }
 
@@ -3025,6 +3029,7 @@
 .top-sellers-table-scroll {
   flex: 1;
   overflow-y: auto;
+  overflow-x: auto;
   max-height: 220px;
 }
 .ts-table {
@@ -3470,6 +3475,9 @@
 }
 [data-theme="dark"] .ts-prog-fill {
   background: var(--caramel);
+}
+[data-theme="dark"] .share-bar-bg {
+  background: var(--surface);
 }
 [data-theme="dark"] .cal-drawer {
   background: var(--surface);

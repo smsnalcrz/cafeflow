@@ -13,6 +13,7 @@
         </div>
       </div>
       <div class="modal-body">
+        <div style="overflow-x: auto; width: 100%;">
         <table class="table">
           <thead>
             <tr>
@@ -27,6 +28,7 @@
           </thead>
           <tbody id="prodTableBody"></tbody>
         </table>
+        </div>
       </div>
     </div><!-- /.modal-card -->
 

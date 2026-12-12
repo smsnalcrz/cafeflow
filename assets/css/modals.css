@@ -286,3 +286,23 @@
   background: var(--surface) !important;
   color: var(--muted) !important;
 }
+[data-theme="dark"] .confirm-dialog-icon-wrap.danger {
+  background: rgba(224, 82, 82, 0.16) !important;
+  color: #FCA5A5 !important;
+  border-color: rgba(248, 113, 113, 0.35) !important;
+}
+[data-theme="dark"] .confirm-dialog-icon-wrap.warning {
+  background: rgba(217, 130, 43, 0.18) !important;
+  color: #FDBA74 !important;
+  border-color: rgba(251, 146, 60, 0.35) !important;
+}
+[data-theme="dark"] .confirm-dialog-icon-wrap.primary {
+  background: rgba(232, 98, 58, 0.18) !important;
+  color: #FDBA74 !important;
+  border-color: rgba(232, 98, 58, 0.35) !important;
+}
+[data-theme="dark"] .confirm-dialog-icon-wrap.success {
+  background: rgba(56, 155, 114, 0.18) !important;
+  color: #6EE7B7 !important;
+  border-color: rgba(56, 155, 114, 0.35) !important;
+}

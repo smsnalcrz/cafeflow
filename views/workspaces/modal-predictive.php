@@ -14,7 +14,7 @@
         </div>
         <div class="modal-actions">
           <button type="button" class="btn small primary" id="predExportExcelBtn" title="Export AI Forecast &amp; Demand Models to Excel (.xlsx)">Export Forecast (.xlsx)</button>
-          <button type="button" class="btn small" id="predRecalculateBtn" title="Recalculate forecast from latest transactions">Recalculate</button>
+          <button type="button" class="btn small ghost" id="predRecalculateBtn" title="Recalculate forecast from latest transactions">Recalculate</button>
           <button type="button" class="btn ghost" data-close>Close</button>
         </div>
       </div>

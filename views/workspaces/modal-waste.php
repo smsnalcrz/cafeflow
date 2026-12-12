@@ -15,7 +15,7 @@
         </div>
         <div class="modal-actions">
           <button type="button" class="btn small primary" id="wasteRefreshBtn" title="Refresh waste data">Refresh</button>
-          <button type="button" class="btn small" id="wasteManualEntryBtn" title="Log manual waste entry">+ Log Manual Waste</button>
+          <button type="button" class="btn small ghost" id="wasteManualEntryBtn" title="Log manual waste entry">+ Log Manual Waste</button>
           <button type="button" class="btn ghost" data-close>Close</button>
         </div>
       </div>

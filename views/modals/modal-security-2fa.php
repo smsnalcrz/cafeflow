@@ -1,6 +1,6 @@
   <!-- ===== Account Security & Two-Factor Authentication Modal (All Personnel) ===== -->
   <div class="modal" id="security2faModal" hidden>
-    <div class="modal-card modal-card-2fa" style="max-width: 540px; margin: auto; height: auto; max-height: calc(100vh - 100px); border-radius: var(--radius-xl); overflow: hidden; display: flex; flex-direction: column;">
+    <div class="modal-card modal-card-2fa" style="max-width: 540px; margin: auto; height: auto; max-height: calc(100vh - var(--topbar-h) - 28px); border-radius: var(--radius-xl); overflow: hidden; display: flex; flex-direction: column;">
       <div class="modal-head">
         <div style="display: flex; align-items: center; gap: 10px;">
           <div style="width: 32px; height: 32px; border-radius: 50%; background: var(--green-light); color: var(--green); display: flex; align-items: center; justify-content: center;">
@@ -98,7 +98,7 @@
 
           <!-- Step 3: Show Recovery Codes on Success -->
           <div id="sec2faEnrollStepSuccess" hidden>
-            <div class="auth-alert success" style="margin-bottom: 14px;">
+            <div class="auth-alert success" style="margin-bottom: 14px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--green-light); color: var(--green); border: 1px solid rgba(46, 125, 91, 0.3); font-weight: 700; font-size: 13px;">
               <span>✓ Two-Factor Authentication is now active!</span>
             </div>
             <h3 style="font-size: 15px; margin: 0 0 6px; color: var(--ink);">Emergency Recovery Codes</h3>

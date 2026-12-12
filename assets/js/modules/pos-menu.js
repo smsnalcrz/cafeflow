@@ -285,7 +285,7 @@ window.CafeFlow = window.CafeFlow || {};
         type: 'button',
         class: 'item' + (isOut ? ' is-out-of-stock' : ''),
         'aria-disabled': isOut ? 'true' : 'false',
-        title: isOut ? `${p.name} is currently out of stock` : '',
+        title: isOut ? `${p.name} is currently out of stock` : p.name,
         onclick: () => {
           if (isOut) {
             toast(`${p.name} is currently out of stock.`, 'warn');

@@ -23,7 +23,7 @@
       <label>Amount Tendered (₱)
         <input type="number" id="payTenderedInput" inputmode="decimal" step="0.01" min="0" max="9999999.99" placeholder="0.00" required autofocus>
       </label>
-      <div id="payModalError" class="sheet-error" style="display:none; color:var(--rose,#e05252); font-size:12px; font-weight:600; margin-top:-4px; margin-bottom:8px;"></div>
+      <div id="payModalError" class="sheet-error" style="display:none;"></div>
       <div class="quick-amounts" id="quickAmounts"></div>
       <div class="pay-change">
         <span>Change:</span>
@@ -50,8 +50,8 @@
       <label>GCash Reference Number (Required · 10 Digits)
         <input type="text" id="gcashRefInput" placeholder="e.g. 0012345678 (10 numeric digits)" minlength="10" maxlength="10" pattern="[0-9]{10}" inputmode="numeric" required autocomplete="off" style="font-family: monospace; font-size: 15px; font-weight: 700; letter-spacing: 1px;">
       </label>
-      <div id="gcashModalError" class="sheet-error" style="display:none; color:var(--rose,#e05252); font-size:12px; font-weight:600; margin-top:-4px; margin-bottom:8px;"></div>
-      <div style="font-size:12px; color:var(--muted); margin-top:-6px; margin-bottom:12px;">
+      <div id="gcashModalError" class="sheet-error" style="display:none;"></div>
+      <div style="font-size:12px; color:var(--muted); margin-top:2px; margin-bottom:12px;">
         Enter the exact 10-digit numeric reference number from the customer's GCash receipt.
       </div>
       <div class="sheet-actions">
@@ -84,7 +84,7 @@
         ADDITIONAL DETAILS / NOTES (OPTIONAL)
         <input type="text" id="cancelReasonInput" placeholder="e.g. details on spill, wrong syrup used, or customer remarks..." maxlength="180" style="width:100%; box-sizing:border-box;">
       </label>
-      <div id="cancelModalError" class="sheet-error" style="display:none; color:var(--rose,#e05252); font-size:12px; font-weight:600; margin-bottom:8px;"></div>
+      <div id="cancelModalError" class="sheet-error" style="display:none;"></div>
 
       <div class="sheet-actions" style="margin-top:16px;">
         <button type="button" class="btn ghost" id="dismissCancelOrderBtn">Keep Order</button>
