@@ -14,12 +14,13 @@ $suites = [
     'test_security_and_edge_cases.php',
     'test_audit_resilience_and_mock_guard.php',
     'test_predictive_suite.php',
+    'test_validation_audit_suite.php',
 ];
 
 $allPassed = true;
 $passedCount = 0;
 $failedCount = 0;
-echo "Running All 12 Test Suites..." . PHP_EOL;
+echo "Running All " . count($suites) . " Test Suites..." . PHP_EOL;
 
 foreach ($suites as $suite) {
     $path = __DIR__ . '/' . $suite;

@@ -58,9 +58,11 @@ init_session();
 $isForm = !empty($_POST) || str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'application/x-www-form-urlencoded');
 $data = $isForm ? $_POST : read_json();
 
-$action = trim($data['action'] ?? '');
+$actionRaw = cf_str($data['action'] ?? null);
+$action = $actionRaw !== null ? trim($actionRaw) : '';
 $clientIp = get_client_ip();
-$csrfTokenInput = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+$csrfRaw = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+$csrfTokenInput = is_string($csrfRaw) ? $csrfRaw : null;
 
 // Enforce CSRF on session-bound POST actions
 if (in_array($action, ['verify_2fa', 'cancel_2fa', 'forgot_password_verify', 'forgot_password_complete', 'cancel_reset'], true)) {
@@ -73,11 +75,19 @@ if (in_array($action, ['verify_2fa', 'cancel_2fa', 'forgot_password_verify', 'fo
 // 1. Action: Login
 // -----------------------------------------------------------------------------
 if ($action === 'login') {
-    $identifier = trim($data['identifier'] ?? $data['username'] ?? '');
-    $password   = (string) ($data['password'] ?? '');
+    $idRaw = $data['identifier'] ?? ($data['username'] ?? null);
+    $pwRaw = $data['password'] ?? null;
+    if (!is_string($idRaw) || !is_string($pwRaw)) {
+        fail(422, 'Username/email and password must be text values.');
+    }
+    $identifier = trim($idRaw);
+    $password   = $pwRaw;
 
     if ($identifier === '' || $password === '') {
         fail(422, 'Please enter both username/email and password.');
+    }
+    if (cf_str_len($identifier) > 100 || strlen($password) > 256) {
+        fail(422, 'Login credentials exceed maximum allowed length.');
     }
 
     // Rate limiting check: max 5 failed attempts in last 15 minutes
@@ -115,7 +125,16 @@ if ($action === 'login') {
     // Clear primary login rate limiting counter on valid credentials
     record_login_attempt($clientIp, $identifier, true, $pdo);
 
-    $rememberMe = !empty($data['remember_me']);
+    $rememberRaw = $data['remember_me'] ?? false;
+    if ($rememberRaw === '' || $rememberRaw === null) {
+        $rememberMe = false;
+    } else {
+        $parsedRemember = cf_bool($rememberRaw);
+        if ($parsedRemember === null) {
+            fail(422, 'Invalid remember_me option.');
+        }
+        $rememberMe = $parsedRemember;
+    }
 
     // Case A: Administrative reset requires 2FA re-enrollment
     if (!empty($user['two_factor_reenroll_required'])) {
@@ -254,13 +273,26 @@ if ($action === 'verify_2fa') {
         fail(429, 'Too many failed 2FA verification attempts. Please wait 15 minutes before trying again.');
     }
 
-    $code = trim($data['code'] ?? '');
-    $recoveryCode = trim($data['recovery_code'] ?? '');
+    $rawCode = $data['code'] ?? '';
+    $rawRecovery = $data['recovery_code'] ?? '';
+    if (!is_string($rawCode) || !is_string($rawRecovery)) {
+        fail(422, 'Authentication code must be a text value.');
+    }
+    $code = trim($rawCode);
+    $recoveryCode = trim($rawRecovery);
+
+    if ($code !== '' && $recoveryCode !== '') {
+        fail(422, 'Submit either a 6-digit authenticator code or a recovery code, not both.');
+    }
 
     $verified = false;
 
     // Method A: One-time Recovery Code
     if ($recoveryCode !== '') {
+        if (!preg_match('/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/', $recoveryCode)) {
+            record_2fa_attempt($pendingUserId, $clientIp, 'recovery', false, $pdo);
+            fail(422, 'Invalid recovery code format. Expected 8-character code (XXXX-XXXX).');
+        }
         $burned = totp_verify_and_burn_recovery_code($pdo, $pendingUserId, $recoveryCode);
         if (!$burned) {
             record_2fa_attempt($pendingUserId, $clientIp, 'recovery', false, $pdo);
@@ -382,15 +414,34 @@ if ($action === 'logout') {
 // 6. Action: Login via 2FA (Direct TOTP / Recovery Code Sign-In)
 // -----------------------------------------------------------------------------
 if ($action === 'login_via_2fa') {
-    $identifier = trim($data['identifier'] ?? $data['username'] ?? '');
-    $code = trim($data['code'] ?? '');
-    $recoveryCode = trim($data['recovery_code'] ?? '');
+    $idRaw = $data['identifier'] ?? ($data['username'] ?? null);
+    $rawCode = $data['code'] ?? '';
+    $rawRecovery = $data['recovery_code'] ?? '';
+    if (!is_string($idRaw) || !is_string($rawCode) || !is_string($rawRecovery)) {
+        fail(422, 'Identifier and authentication code must be text values.');
+    }
+    $identifier = trim($idRaw);
+    $code = trim($rawCode);
+    $recoveryCode = trim($rawRecovery);
 
-    if ($identifier === '') {
-        fail(422, 'Please enter your username or email address.');
+    if ($identifier === '' || cf_str_len($identifier) > 100) {
+        fail(422, 'Please enter a valid username or email address (1 to 100 characters).');
     }
     if ($code === '' && $recoveryCode === '') {
         fail(422, 'Please enter your 6-digit Google Authenticator code or recovery code.');
+    }
+    if ($code !== '' && $recoveryCode !== '') {
+        fail(422, 'Submit either a 6-digit authenticator code or a recovery code, not both.');
+    }
+    $rememberRaw = $data['remember_me'] ?? false;
+    if ($rememberRaw === '' || $rememberRaw === null) {
+        $directRememberMe = false;
+    } else {
+        $parsedDirectRemember = cf_bool($rememberRaw);
+        if ($parsedDirectRemember === null) {
+            fail(422, 'Invalid remember_me option.');
+        }
+        $directRememberMe = $parsedDirectRemember;
     }
 
     if (is_login_rate_limited($clientIp, $identifier, $pdo)) {
@@ -433,6 +484,11 @@ if ($action === 'login_via_2fa') {
 
     $verified = false;
     if ($recoveryCode !== '') {
+        if (!preg_match('/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/', $recoveryCode)) {
+            record_2fa_attempt($userId, $clientIp, 'recovery', false, $pdo);
+            record_login_attempt($clientIp, $identifier, false, $pdo);
+            fail(422, 'Invalid recovery code format. Expected 8-character code (XXXX-XXXX).');
+        }
         $burned = totp_verify_and_burn_recovery_code($pdo, $userId, $recoveryCode);
         if (!$burned) {
             record_2fa_attempt($userId, $clientIp, 'recovery', false, $pdo);
@@ -490,7 +546,7 @@ if ($action === 'login_via_2fa') {
     clear_pending_2fa();
     clear_pending_password_reset();
     login_user($user, 'direct_2fa');
-    if (!empty($data['remember_me'])) {
+    if ($directRememberMe) {
         set_remember_me_token((int) $user['user_id'], $pdo);
     }
 
@@ -514,10 +570,14 @@ if ($action === 'login_via_2fa') {
 // 7. Action: Forgot Password - Step 1: Initialize
 // -----------------------------------------------------------------------------
 if ($action === 'forgot_password_init') {
-    $identifier = trim($data['identifier'] ?? $data['username'] ?? '');
+    $idRaw = $data['identifier'] ?? ($data['username'] ?? null);
+    if (!is_string($idRaw)) {
+        fail(422, 'Username or email must be a text value.');
+    }
+    $identifier = trim($idRaw);
 
-    if ($identifier === '') {
-        fail(422, 'Please enter your username or email address.');
+    if ($identifier === '' || cf_str_len($identifier) > 100) {
+        fail(422, 'Please enter a valid username or email address (1 to 100 characters).');
     }
 
     if (is_login_rate_limited($clientIp, $identifier, $pdo)) {
@@ -602,11 +662,23 @@ if ($action === 'forgot_password_verify') {
         fail(429, 'Too many failed 2FA verification attempts. Please wait 15 minutes before trying again.');
     }
 
-    $code = trim($data['code'] ?? '');
-    $recoveryCode = trim($data['recovery_code'] ?? '');
+    $rawCode = $data['code'] ?? '';
+    $rawRecovery = $data['recovery_code'] ?? '';
+    if (!is_string($rawCode) || !is_string($rawRecovery)) {
+        fail(422, 'Authentication code must be a text value.');
+    }
+    $code = trim($rawCode);
+    $recoveryCode = trim($rawRecovery);
+    if ($code !== '' && $recoveryCode !== '') {
+        fail(422, 'Submit either a 6-digit authenticator code or a recovery code, not both.');
+    }
     $verified = false;
 
     if ($recoveryCode !== '') {
+        if (!preg_match('/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/', $recoveryCode)) {
+            record_2fa_attempt($userId, $clientIp, 'recovery', false, $pdo);
+            fail(422, 'Invalid recovery code format. Expected 8-character code (XXXX-XXXX).');
+        }
         $burned = totp_verify_and_burn_recovery_code($pdo, $userId, $recoveryCode);
         if (!$burned) {
             record_2fa_attempt($userId, $clientIp, 'recovery', false, $pdo);
@@ -680,11 +752,19 @@ if ($action === 'forgot_password_complete') {
     }
 
     $userId = (int) $pending['user_id'];
-    $newPassword = (string) ($data['new_password'] ?? '');
-    $confirmPassword = (string) ($data['confirm_password'] ?? '');
+    $newPasswordRaw = $data['new_password'] ?? null;
+    $confirmPasswordRaw = $data['confirm_password'] ?? null;
+    if (!is_string($newPasswordRaw) || !is_string($confirmPasswordRaw)) {
+        fail(422, 'Password fields must be text values.');
+    }
+    $newPassword = $newPasswordRaw;
+    $confirmPassword = $confirmPasswordRaw;
 
     if (strlen($newPassword) < 6) {
         fail(422, 'New password must be at least 6 characters long.');
+    }
+    if (strlen($newPassword) > 72) {
+        fail(422, 'New password cannot exceed 72 characters.');
     }
     if ($newPassword !== $confirmPassword) {
         fail(422, 'Passwords do not match. Please re-enter your new password.');

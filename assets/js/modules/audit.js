@@ -290,8 +290,16 @@ window.CafeFlow = window.CafeFlow || {};
     const dateFrom = $('#auditDateFrom');
     const dateTo = $('#auditDateTo');
     const applyDate = () => {
-      state.dateFrom = dateFrom ? dateFrom.value : '';
-      state.dateTo = dateTo ? dateTo.value : '';
+      const fromVal = dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom.value || '') ? dateFrom.value : '';
+      const toVal = dateTo && /^\d{4}-\d{2}-\d{2}$/.test(dateTo.value || '') ? dateTo.value : '';
+      if (fromVal && toVal && fromVal > toVal) {
+        if (window.CafeFlow.utils?.toast) {
+          window.CafeFlow.utils.toast('Start date must be on or before end date.', 'error', 3000);
+        }
+        return;
+      }
+      state.dateFrom = fromVal;
+      state.dateTo = toVal;
       state.offset = 0;
       loadAuditLogs();
     };
@@ -352,8 +360,16 @@ window.CafeFlow = window.CafeFlow || {};
 
     // 6. CSV Export Button
     const exportBtn = $('#btnExportAuditCsv');
+    let auditExportCooldown = false;
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
+        if (auditExportCooldown) return;
+        auditExportCooldown = true;
+        exportBtn.disabled = true;
+        setTimeout(() => {
+          auditExportCooldown = false;
+          exportBtn.disabled = false;
+        }, 1500);
         const params = filterParams();
         params.set('export', 'csv');
         window.location.href = `api/audit_api.php?${params.toString()}`;

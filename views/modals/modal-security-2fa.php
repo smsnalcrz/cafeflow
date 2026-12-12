@@ -56,7 +56,7 @@
               <div style="margin-bottom: 16px;">
                 <label for="sec2faCurrentPass" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
                 <div class="pass-input-wrap">
-                  <input type="password" id="sec2faCurrentPass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
+                  <input type="password" id="sec2faCurrentPass" class="search-input" maxlength="256" style="width: 100%;" placeholder="Enter your password" required>
                   <button type="button" class="btn-toggle-pass" data-target="sec2faCurrentPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
                 </div>
               </div>
@@ -128,7 +128,7 @@
             <div style="margin-bottom: 14px;">
               <label for="sec2faDisablePass" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
               <div class="pass-input-wrap">
-                <input type="password" id="sec2faDisablePass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
+                <input type="password" id="sec2faDisablePass" class="search-input" maxlength="256" style="width: 100%;" placeholder="Enter your password" required>
                 <button type="button" class="btn-toggle-pass" data-target="sec2faDisablePass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </div>
@@ -152,7 +152,7 @@
             <div style="margin-bottom: 14px;">
               <label for="sec2faRegenPass" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">Current Password</label>
               <div class="pass-input-wrap">
-                <input type="password" id="sec2faRegenPass" class="search-input" style="width: 100%;" placeholder="Enter your password" required>
+                <input type="password" id="sec2faRegenPass" class="search-input" maxlength="256" style="width: 100%;" placeholder="Enter your password" required>
                 <button type="button" class="btn-toggle-pass" data-target="sec2faRegenPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </div>

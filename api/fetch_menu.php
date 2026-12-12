@@ -66,7 +66,7 @@ foreach ($rows as $r) {
 
     $pId = (int) $r['product_id'];
     $sizes = $sizesByProd[$pId] ?? [];
-    $isBeverage = !in_array(strtolower($category), ['pastry', 'meals', 'sandwich', 'snacks', 'croffle', 'waffle'], true);
+    $isBeverage = is_beverage_category($category);
     $hasSizes = !empty($sizes) ? true : (bool) ((int) ($r['has_sizes'] ?? ($isBeverage ? 1 : 0)));
 
     $isCoffee = (strtolower($category) === 'coffee');

@@ -14,11 +14,23 @@ window.CafeFlow = window.CafeFlow || {};
 
   let sheet = { mode: null, item: null };
 
+  const MAX_INV_QTY = 9999999;
+
   const parseNum = text => {
-    const s = String(text).trim().replace(/,/g, '');
+    const s = String(text ?? '').trim().replace(/,/g, '');
+    if (!s || !/^-?\d+(?:\.\d{1,2})?$/.test(s)) return null;
     const n = Number(s);
-    return s !== '' && Number.isFinite(n) ? n : null;
+    return Number.isFinite(n) ? n : null;
   };
+
+  function isDiscretePackagingUnit(unit, name = '') {
+    const u = String(unit || '').trim().toLowerCase();
+    if (['cups', 'boxes', 'bottles', 'cans', 'packs'].includes(u)) return true;
+    if (u === 'pcs') {
+      return /\b(cup|lid|straw|box|bottle|can|pack)s?\b/i.test(String(name || ''));
+    }
+    return false;
+  }
 
   async function loadInventory() {
     try {
@@ -163,7 +175,19 @@ window.CafeFlow = window.CafeFlow || {};
     const fName = $('#fName');
     if (fName) fName.value = item ? item.name : '';
     const fUnit = $('#fUnit');
-    if (fUnit) fUnit.value = item ? (item.unit_measure || 'g') : 'g';
+    if (fUnit) {
+      Array.from(fUnit.querySelectorAll('option[data-custom-unit="1"]')).forEach(o => o.remove());
+      const targetUnit = item ? (item.unit_measure || 'g') : 'g';
+      let matchedOpt = Array.from(fUnit.options).find(o => o.value.toLowerCase() === targetUnit.toLowerCase());
+      if (!matchedOpt && targetUnit) {
+        matchedOpt = document.createElement('option');
+        matchedOpt.value = targetUnit;
+        matchedOpt.textContent = targetUnit;
+        matchedOpt.dataset.customUnit = '1';
+        fUnit.appendChild(matchedOpt);
+      }
+      fUnit.value = matchedOpt ? matchedOpt.value : 'g';
+    }
     const fStock = $('#fStock');
     if (fStock) fStock.value = !item || restock ? '' : item.current_stock;
     const fThreshold = $('#fThreshold');
@@ -184,6 +208,9 @@ window.CafeFlow = window.CafeFlow || {};
 
   async function submitSheet(e) {
     e.preventDefault();
+    const saveBtn = $('#itemForm button[type="submit"]');
+    if (saveBtn && saveBtn.disabled) return;
+
     const err = $('#sheetError');
     const show = msg => {
       if (err) {
@@ -191,27 +218,53 @@ window.CafeFlow = window.CafeFlow || {};
         err.hidden = false;
       }
     };
+    if (err) err.hidden = true;
 
     const { mode, item } = sheet;
-    const stock = parseNum($('#fStock')?.value);
+    const rawStockStr = String($('#fStock')?.value ?? '').trim();
+    const stock = parseNum(rawStockStr);
     let payload;
 
     if (mode === 'restock') {
-      if (stock === null || stock <= 0) return show('Enter the quantity received (more than 0).');
+      if (stock === null || stock <= 0) {
+        return show('Enter a valid quantity received greater than 0 (up to 2 decimal places).');
+      }
+      if (stock > MAX_INV_QTY) {
+        return show(`Quantity received cannot exceed ${MAX_INV_QTY.toLocaleString()}.`);
+      }
+      if (item && isDiscretePackagingUnit(item.unit_measure, item.name) && !Number.isInteger(stock)) {
+        return show(`Quantity for packaging unit "${item.unit_measure}" must be a whole number.`);
+      }
       payload = { action: 'restock', item_id: item.item_id, amount: stock };
     } else {
       const name = $('#fName')?.value.trim();
       const unit = $('#fUnit')?.value.trim();
-      const threshold = parseNum($('#fThreshold')?.value);
-      if (!name) return show('Name is required.');
+      const rawThreshStr = String($('#fThreshold')?.value ?? '').trim();
+      const threshold = parseNum(rawThreshStr);
+      if (!name || name.length > 100) return show('Name is required (1 to 100 characters).');
       if (!unit) return show('Unit is required (for example g, ml or pcs).');
-      if (stock === null || stock < 0) return show('Stock must be a number of 0 or more.');
-      if (threshold === null || threshold < 0) return show('Restock alert must be a number of 0 or more.');
+      if (stock === null || stock < 0) {
+        return show('Stock must be a valid number of 0 or more (up to 2 decimal places).');
+      }
+      if (stock > MAX_INV_QTY) {
+        return show(`Stock cannot exceed ${MAX_INV_QTY.toLocaleString()}.`);
+      }
+      if (isDiscretePackagingUnit(unit, name) && !Number.isInteger(stock)) {
+        return show(`Stock for packaging unit "${unit}" must be a whole number.`);
+      }
+      if (threshold === null || threshold < 0) {
+        return show('Restock alert must be a valid number of 0 or more (up to 2 decimal places).');
+      }
+      if (threshold > MAX_INV_QTY) {
+        return show(`Restock alert cannot exceed ${MAX_INV_QTY.toLocaleString()}.`);
+      }
+      if (isDiscretePackagingUnit(unit, name) && !Number.isInteger(threshold)) {
+        return show(`Restock alert for packaging unit "${unit}" must be a whole number.`);
+      }
       payload = { action: mode === 'add' ? 'add' : 'update', name, unit, stock, threshold };
       if (mode === 'edit') payload.item_id = item.item_id;
     }
 
-    const saveBtn = $('#itemForm button[type="submit"]');
     if (saveBtn) saveBtn.disabled = true;
 
     try {
@@ -248,7 +301,13 @@ window.CafeFlow = window.CafeFlow || {};
     }
 
     const form = $('#itemForm');
-    if (form) form.addEventListener('submit', submitSheet);
+    if (form) {
+      form.addEventListener('submit', submitSheet);
+      form.addEventListener('input', () => {
+        const err = $('#sheetError');
+        if (err) err.hidden = true;
+      });
+    }
 
     const searchInput = $('#inventorySearch');
     const clearBtn = $('#inventorySearchClearBtn');

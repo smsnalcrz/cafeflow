@@ -21,8 +21,9 @@
         <strong id="payDueAmount">₱0.00</strong>
       </div>
       <label>Amount Tendered (₱)
-        <input type="number" id="payTenderedInput" inputmode="decimal" step="any" placeholder="0.00" autofocus>
+        <input type="number" id="payTenderedInput" inputmode="decimal" step="0.01" min="0" max="9999999.99" placeholder="0.00" required autofocus>
       </label>
+      <div id="payModalError" class="sheet-error" style="display:none; color:var(--rose,#e05252); font-size:12px; font-weight:600; margin-top:-4px; margin-bottom:8px;"></div>
       <div class="quick-amounts" id="quickAmounts"></div>
       <div class="pay-change">
         <span>Change:</span>
@@ -46,11 +47,12 @@
         <span>Total Due:</span>
         <strong id="gcashDueAmount">₱0.00</strong>
       </div>
-      <label>GCash Reference Number (Required)
-        <input type="text" id="gcashRefInput" placeholder="e.g. 100234567891 (min 6 digits from customer receipt)" maxlength="30" autocomplete="off" style="font-family: monospace; font-size: 15px; font-weight: 700; letter-spacing: 1px;">
+      <label>GCash Reference Number (Required · 10 Digits)
+        <input type="text" id="gcashRefInput" placeholder="e.g. 0012345678 (10 numeric digits)" minlength="10" maxlength="10" pattern="[0-9]{10}" inputmode="numeric" required autocomplete="off" style="font-family: monospace; font-size: 15px; font-weight: 700; letter-spacing: 1px;">
       </label>
+      <div id="gcashModalError" class="sheet-error" style="display:none; color:var(--rose,#e05252); font-size:12px; font-weight:600; margin-top:-4px; margin-bottom:8px;"></div>
       <div style="font-size:12px; color:var(--muted); margin-top:-6px; margin-bottom:12px;">
-        Enter the reference number from the customer's GCash receipt for merchant verification.
+        Enter the exact 10-digit numeric reference number from the customer's GCash receipt.
       </div>
       <div class="sheet-actions">
         <button type="button" class="btn ghost" id="cancelGcashBtn">Cancel</button>
@@ -80,8 +82,9 @@
 
       <label for="cancelReasonInput" style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px; width:100%;">
         ADDITIONAL DETAILS / NOTES (OPTIONAL)
-        <input type="text" id="cancelReasonInput" placeholder="e.g. details on spill, wrong syrup used, or customer remarks..." maxlength="255" style="width:100%; box-sizing:border-box;">
+        <input type="text" id="cancelReasonInput" placeholder="e.g. details on spill, wrong syrup used, or customer remarks..." maxlength="180" style="width:100%; box-sizing:border-box;">
       </label>
+      <div id="cancelModalError" class="sheet-error" style="display:none; color:var(--rose,#e05252); font-size:12px; font-weight:600; margin-bottom:8px;"></div>
 
       <div class="sheet-actions" style="margin-top:16px;">
         <button type="button" class="btn ghost" id="dismissCancelOrderBtn">Keep Order</button>
@@ -161,18 +164,24 @@
             <option value="kg">kg</option>
             <option value="ml">ml</option>
             <option value="L">L</option>
+            <option value="shots">shots</option>
             <option value="sack">sack</option>
+            <option value="packs">packs</option>
+            <option value="bottles">bottles</option>
+            <option value="cans">cans</option>
+            <option value="cups">cups</option>
+            <option value="boxes">boxes</option>
           </select>
         </div>
 
         <div class="manual-waste-field">
           <label class="manual-waste-label" for="manualWasteAmount">Amount Wasted <span class="req">*</span></label>
-          <input type="number" id="manualWasteAmount" class="manual-waste-input" placeholder="e.g. 50" step="0.01" min="0.01">
+          <input type="number" id="manualWasteAmount" class="manual-waste-input" placeholder="e.g. 50" step="0.01" min="0.01" max="9999999">
         </div>
 
         <div class="manual-waste-field">
           <label class="manual-waste-label" for="manualWasteCost">Estimated Cost (₱)</label>
-          <input type="number" id="manualWasteCost" class="manual-waste-input" placeholder="Auto-calculated" step="0.01" min="0.01">
+          <input type="number" id="manualWasteCost" class="manual-waste-input" placeholder="Auto-calculated" step="0.01" min="0.01" max="999999.99">
         </div>
 
         <div class="manual-waste-field" style="justify-content: flex-end;">

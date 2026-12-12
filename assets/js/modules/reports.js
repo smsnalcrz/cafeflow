@@ -3131,7 +3131,7 @@ window.CafeFlow = window.CafeFlow || {};
     const rDatePicker = $('#reportDatePicker');
     if (rDatePicker) {
       rDatePicker.addEventListener('change', e => {
-        if (e.target.value) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value || '')) {
           selectedDate = e.target.value;
           calYear = parseIsoDate(selectedDate).getFullYear();
           calMonth = parseIsoDate(selectedDate).getMonth();
@@ -3143,7 +3143,7 @@ window.CafeFlow = window.CafeFlow || {};
     const r7DayPicker = $('#report7DayPicker');
     if (r7DayPicker) {
       r7DayPicker.addEventListener('change', e => {
-        if (e.target.value) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value || '')) {
           selected7DayStart = e.target.value;
           calYear = parseIsoDate(selected7DayStart).getFullYear();
           calMonth = parseIsoDate(selected7DayStart).getMonth();
@@ -3155,7 +3155,7 @@ window.CafeFlow = window.CafeFlow || {};
     const rMonthPicker = $('#reportMonthPicker');
     if (rMonthPicker) {
       rMonthPicker.addEventListener('change', e => {
-        if (e.target.value) {
+        if (/^\d{4}-\d{2}$/.test(e.target.value || '')) {
           selectedMonth = e.target.value;
           const [y, m] = selectedMonth.split('-').map(Number);
           calYear = y;
@@ -3168,8 +3168,9 @@ window.CafeFlow = window.CafeFlow || {};
     const rYearPicker = $('#reportYearPicker');
     if (rYearPicker) {
       rYearPicker.addEventListener('change', e => {
-        if (e.target.value) {
-          selectedYear = parseInt(e.target.value, 10);
+        const yr = parseInt(e.target.value, 10);
+        if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100) {
+          selectedYear = yr;
           calYear = selectedYear;
           loadReport();
         }
@@ -3293,8 +3294,17 @@ window.CafeFlow = window.CafeFlow || {};
 
     // Excel export from report
     const exportExcelBtn = $('#exportExcelBtn');
+    let exportCooldown = false;
     if (exportExcelBtn) {
       exportExcelBtn.addEventListener('click', () => {
+        if (exportCooldown) return;
+        exportCooldown = true;
+        exportExcelBtn.disabled = true;
+        setTimeout(() => {
+          exportCooldown = false;
+          exportExcelBtn.disabled = false;
+        }, 1500);
+
         if (reportRange === 'year') {
           exportTransactions(`${selectedYear}-01-01`, `${selectedYear}-12-31`);
         } else if (reportRange === '7days') {

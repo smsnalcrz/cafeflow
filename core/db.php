@@ -507,38 +507,145 @@ if (!function_exists('read_json')) {
     {
         $raw  = $GLOBALS['MOCK_INPUT_JSON'] ?? file_get_contents('php://input');
         $data = json_decode($raw === false || $raw === null ? '' : $raw, true);
-        if (!is_array($data)) {
+        if (!is_array($data) || ($data !== [] && array_is_list($data))) {
             fail(400, 'Invalid request.');
         }
         return $data;
     }
 }
 
+if (!function_exists('cf_str')) {
+    /**
+     * Returns string value strictly if scalar is a string; rejects arrays, objects, booleans, and numbers.
+     */
+    function cf_str(mixed $value): ?string
+    {
+        return is_string($value) ? $value : null;
+    }
+}
+
+if (!function_exists('cf_bool')) {
+    /**
+     * Strictly parses boolean inputs without silently treating arbitrary strings or arrays as true.
+     */
+    function cf_bool(mixed $value): ?bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_int($value)) {
+            if ($value === 1) return true;
+            if ($value === 0) return false;
+            return null;
+        }
+        if (is_string($value)) {
+            $v = strtolower(trim($value));
+            if (in_array($v, ['1', 'true', 'yes', 'on'], true)) return true;
+            if (in_array($v, ['0', 'false', 'no', 'off'], true)) return false;
+        }
+        return null;
+    }
+}
+
+if (!function_exists('cf_str_len')) {
+    function cf_str_len(string $value): int
+    {
+        return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
+    }
+}
+
+if (!function_exists('cf_valid_iso_date')) {
+    function cf_valid_iso_date(mixed $value, int $minYear = 2000, int $maxYear = 2100): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $v = trim($value);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m)) {
+            return null;
+        }
+        $y = (int) $m[1];
+        $mo = (int) $m[2];
+        $d = (int) $m[3];
+        if ($y < $minYear || $y > $maxYear || !checkdate($mo, $d, $y)) {
+            return null;
+        }
+        return $v;
+    }
+}
+
+if (!function_exists('cf_valid_iso_month')) {
+    function cf_valid_iso_month(mixed $value, int $minYear = 2000, int $maxYear = 2100): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $v = trim($value);
+        if (!preg_match('/^(\d{4})-(\d{2})$/', $v, $m)) {
+            return null;
+        }
+        $y = (int) $m[1];
+        $mo = (int) $m[2];
+        if ($y < $minYear || $y > $maxYear || $mo < 1 || $mo > 12) {
+            return null;
+        }
+        return $v;
+    }
+}
+
+if (!function_exists('cf_escape_like')) {
+    function cf_escape_like(string $str): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $str);
+    }
+}
+
 if (!function_exists('as_int')) {
     function as_int(mixed $value, int $min, int $max): ?int
     {
-        if (!is_int($value) && !is_string($value)) {
+        if (is_int($value)) {
+            $effMax = ($max > 2147483647 && db_is_pgsql()) ? 2147483647 : $max;
+            return ($value >= $min && $value <= $effMax) ? $value : null;
+        }
+        if (!is_string($value)) {
             return null;
         }
-        $n = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+        // Reject whitespace, '+' signs, floats, or scientific notation
+        if (!preg_match('/^-?\d+$/', $value)) {
+            return null;
+        }
+        $effMax = ($max > 2147483647 && db_is_pgsql()) ? 2147483647 : $max;
+        $n = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $effMax]]);
         return $n === false ? null : $n;
     }
 }
 
 if (!function_exists('as_decimal')) {
-    function as_decimal(mixed $value, float $min, float $max): ?string
+    function as_decimal(mixed $value, float $min, float $max, int $maxDecimals = 2): ?string
     {
-        if (!is_int($value) && !is_float($value) && !is_string($value)) {
+        if (is_string($value)) {
+            if (!preg_match('/^-?\d+(?:\.\d{1,' . $maxDecimals . '})?$/', $value)) {
+                return null;
+            }
+            $f = (float) $value;
+        } elseif (is_int($value)) {
+            $f = (float) $value;
+        } elseif (is_float($value)) {
+            if (!is_finite($value)) {
+                return null;
+            }
+            $f = $value;
+            if (abs(round($f, $maxDecimals) - $f) > 1e-6) {
+                return null;
+            }
+        } else {
             return null;
         }
-        if (!is_numeric($value)) {
-            return null;
-        }
-        $f = (float) $value;
+
         if (!is_finite($f) || $f < $min || $f > $max) {
             return null;
         }
-        return number_format($f, 2, '.', '');
+        return number_format($f, $maxDecimals, '.', '');
     }
 }
 

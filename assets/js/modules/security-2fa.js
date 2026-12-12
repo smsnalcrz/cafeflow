@@ -112,6 +112,7 @@ window.CafeFlow = window.CafeFlow || {};
     const passInput = $('#sec2faCurrentPass');
     const errBox = $('#sec2faPassError');
     const submitBtn = $('#sec2faPassSubmitBtn');
+    if (submitBtn && submitBtn.disabled) return;
 
     if (!passInput || !passInput.value) {
       if (errBox) {
@@ -163,9 +164,10 @@ window.CafeFlow = window.CafeFlow || {};
     const codeInput = $('#sec2faConfirmCodeInput');
     const errBox = $('#sec2faConfirmError');
     const submitBtn = $('#sec2faConfirmSubmitBtn');
+    if (submitBtn && submitBtn.disabled) return;
 
     const code = codeInput ? codeInput.value.trim() : '';
-    if (!code || code.length !== 6) {
+    if (!/^\d{6}$/.test(code)) {
       if (errBox) {
         errBox.textContent = 'Please enter a 6-digit authentication code.';
         errBox.hidden = false;
@@ -258,12 +260,13 @@ window.CafeFlow = window.CafeFlow || {};
     const code = $('#sec2faDisableCode') ? $('#sec2faDisableCode').value.trim() : '';
     const errBox = $('#sec2faDisableError');
     const btn = $('#sec2faDisableSubmitBtn');
+    if (btn && btn.disabled) return;
 
     if (!pass) {
       if (errBox) { errBox.textContent = 'Please enter your password.'; errBox.hidden = false; }
       return;
     }
-    if (!code || code.length !== 6) {
+    if (!/^\d{6}$/.test(code)) {
       if (errBox) { errBox.textContent = 'Please enter your 6-digit authenticator code.'; errBox.hidden = false; }
       return;
     }
@@ -312,12 +315,13 @@ window.CafeFlow = window.CafeFlow || {};
     const code = $('#sec2faRegenCode') ? $('#sec2faRegenCode').value.trim() : '';
     const errBox = $('#sec2faRegenError');
     const btn = $('#sec2faRegenSubmitBtn');
+    if (btn && btn.disabled) return;
 
     if (!pass) {
       if (errBox) { errBox.textContent = 'Please enter your password.'; errBox.hidden = false; }
       return;
     }
-    if (!code || code.length !== 6) {
+    if (!/^\d{6}$/.test(code)) {
       if (errBox) { errBox.textContent = 'Please enter your 6-digit authenticator code.'; errBox.hidden = false; }
       return;
     }
@@ -409,32 +413,27 @@ window.CafeFlow = window.CafeFlow || {};
       });
     }
 
-    // Numeric filter on confirm code input
-    const codeInput = $('#sec2faConfirmCodeInput');
-    if (codeInput) {
-      codeInput.addEventListener('input', () => {
-        codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 6);
+    function attachTotpHandlers(inputEl, errEl) {
+      if (!inputEl) return;
+      inputEl.addEventListener('input', () => {
+        inputEl.value = inputEl.value.replace(/\D/g, '').slice(0, 6);
+        if (errEl) errEl.hidden = true;
       });
-      codeInput.addEventListener('paste', (e) => {
+      inputEl.addEventListener('paste', (e) => {
         e.preventDefault();
         const p = (e.clipboardData || window.clipboardData).getData('text');
-        codeInput.value = p.replace(/\D/g, '').slice(0, 6);
+        inputEl.value = p.replace(/\D/g, '').slice(0, 6);
+        if (errEl) errEl.hidden = true;
       });
     }
 
-    const disableCodeInput = $('#sec2faDisableCode');
-    if (disableCodeInput) {
-      disableCodeInput.addEventListener('input', () => {
-        disableCodeInput.value = disableCodeInput.value.replace(/\D/g, '').slice(0, 6);
-      });
-    }
+    attachTotpHandlers($('#sec2faConfirmCodeInput'), $('#sec2faConfirmError'));
+    attachTotpHandlers($('#sec2faDisableCode'), $('#sec2faDisableError'));
+    attachTotpHandlers($('#sec2faRegenCode'), $('#sec2faRegenError'));
 
-    const regenCodeInput = $('#sec2faRegenCode');
-    if (regenCodeInput) {
-      regenCodeInput.addEventListener('input', () => {
-        regenCodeInput.value = regenCodeInput.value.replace(/\D/g, '').slice(0, 6);
-      });
-    }
+    if ($('#sec2faCurrentPass')) $('#sec2faCurrentPass').addEventListener('input', () => { const er = $('#sec2faPassError'); if (er) er.hidden = true; });
+    if ($('#sec2faDisablePass')) $('#sec2faDisablePass').addEventListener('input', () => { const er = $('#sec2faDisableError'); if (er) er.hidden = true; });
+    if ($('#sec2faRegenPass')) $('#sec2faRegenPass').addEventListener('input', () => { const er = $('#sec2faRegenError'); if (er) er.hidden = true; });
 
     // Acknowledge checkbox
     const ack = $('#sec2faAcknowledgeBox');

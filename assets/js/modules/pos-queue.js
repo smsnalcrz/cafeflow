@@ -12,6 +12,7 @@ window.CafeFlow = window.CafeFlow || {};
   const api = window.CafeFlow.api;
 
   let polling = false;
+  let submittingCancel = false;
   const doneIds = new Set();
   let lastOrders = [];
 
@@ -120,6 +121,7 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   async function completeOrder(id, btn) {
+    if (!btn || btn.disabled) return;
     btn.disabled = true;
     btn.textContent = 'Completing…';
     try {
@@ -252,15 +254,28 @@ window.CafeFlow = window.CafeFlow || {};
     }
   }
 
+  function setCancelErr(msg) {
+    const errEl = $('#cancelModalError');
+    if (!errEl) return;
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.style.display = 'block';
+    } else {
+      errEl.textContent = '';
+      errEl.style.display = 'none';
+    }
+  }
+
   function closeCancelOrderModal() {
     const cm = $('#cancelOrderModal');
     if (cm) cm.hidden = true;
     activeCancelTxId = null;
     activeCancelStatus = null;
+    setCancelErr('');
   }
 
   async function submitCancelOrder() {
-    if (!activeCancelTxId) return;
+    if (!activeCancelTxId || submittingCancel) return;
 
     const select = $('#cancelReasonSelect');
     const selectedOpt = select ? select.selectedOptions[0] : null;
@@ -270,10 +285,18 @@ window.CafeFlow = window.CafeFlow || {};
     const finalReason = notes ? `${baseReason} - ${notes}` : baseReason;
 
     if (!finalReason || finalReason.length < 3) {
+      setCancelErr('Please choose or enter a cancellation reason.');
       toast('Please choose or enter a cancellation reason.', 'error', 3500);
       return;
     }
+    if (finalReason.length > 255) {
+      setCancelErr('Combined reason and notes must not exceed 255 characters.');
+      $('#cancelReasonInput')?.focus();
+      return;
+    }
 
+    setCancelErr('');
+    submittingCancel = true;
     const btn = $('#confirmCancelOrderBtn');
     if (btn) {
       btn.disabled = true;
@@ -296,11 +319,13 @@ window.CafeFlow = window.CafeFlow || {};
         window.CafeFlow.reports.loadReportData();
       }
     } catch (err) {
+      setCancelErr(err.message);
       toast(err.message, 'error', 4500);
     } finally {
+      submittingCancel = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Confirm';
+        updateCancelImpactBadge();
       }
     }
   }

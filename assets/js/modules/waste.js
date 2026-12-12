@@ -333,26 +333,87 @@ window.CafeFlow = window.CafeFlow || {};
     closeCombobox();
   }
 
+  const ALLOWED_WASTE_UNITS = ['g', 'kg', 'ml', 'l', 'pcs', 'shots', 'sack', 'packs', 'bottles', 'cans', 'cups', 'boxes'];
+  const MAX_WASTE_AMOUNT = 9999999;
+  const MAX_WASTE_COST = 999999.99;
+
+  function parseStrictWasteNum(raw) {
+    const s = String(raw ?? '').trim().replace(/,/g, '');
+    if (!s || !/^-?\d+(?:\.\d{1,2})?$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function isDiscretePackagingWaste(unit, name = '') {
+    const u = String(unit || '').trim().toLowerCase();
+    if (['cups', 'boxes', 'bottles', 'cans', 'packs'].includes(u)) return true;
+    return u === 'pcs' && /\b(cup|lid|straw|box|bottle|can|pack)s?\b/i.test(String(name || ''));
+  }
+
   async function submitManualWaste() {
-    const itemName = $('#manualWasteItemName')?.value?.trim();
-    const unit = $('#manualWasteUnit')?.value;
-    const amount = $('#manualWasteAmount')?.value;
-    const cost = $('#manualWasteCost')?.value;
-    const reason = $('#manualWasteReason')?.value?.trim();
+    const btn = $('#manualWasteSubmitBtn');
+    if (btn && btn.disabled) return;
+
+    const itemName = ($('#manualWasteItemName')?.value ?? '').trim();
+    const unitRaw = ($('#manualWasteUnit')?.value ?? '').trim();
+    const unitLower = unitRaw.toLowerCase();
+    const amountRaw = ($('#manualWasteAmount')?.value ?? '').trim();
+    const costRaw = ($('#manualWasteCost')?.value ?? '').trim();
+    const reason = ($('#manualWasteReason')?.value ?? '').trim();
     const itemId = $('#manualWasteItemId')?.value;
     const deductStock = $('#manualWasteDeductCheck') ? $('#manualWasteDeductCheck').checked : true;
-    const btn = $('#manualWasteSubmitBtn');
     const msg = $('#manualWasteMessage');
 
-    if (!itemName) {
-      showManualWasteMessage('Please enter or select a material or supply name.', 'error');
+    if (!itemName || itemName.length > 100) {
+      showManualWasteMessage('Please enter or select a material or supply name (1 to 100 characters).', 'error');
       $('#manualWasteItemName')?.focus();
       return;
     }
-    if (!amount || parseFloat(amount) <= 0) {
-      showManualWasteMessage('Please enter a valid amount wasted (greater than 0).', 'error');
+    if (!unitRaw || !ALLOWED_WASTE_UNITS.includes(unitLower)) {
+      showManualWasteMessage('Please select a valid unit of measure.', 'error');
+      $('#manualWasteUnit')?.focus();
+      return;
+    }
+
+    const parsedAmount = parseStrictWasteNum(amountRaw);
+    if (parsedAmount === null || parsedAmount <= 0 || parsedAmount > MAX_WASTE_AMOUNT) {
+      showManualWasteMessage(`Please enter a valid amount wasted between 0.01 and ${MAX_WASTE_AMOUNT.toLocaleString()} (up to 2 decimal places).`, 'error');
       $('#manualWasteAmount')?.focus();
       return;
+    }
+    if (isDiscretePackagingWaste(unitRaw, itemName) && !Number.isInteger(parsedAmount)) {
+      showManualWasteMessage(`Amount wasted for packaging unit "${unitRaw}" must be a whole number.`, 'error');
+      $('#manualWasteAmount')?.focus();
+      return;
+    }
+
+    let parsedCost = undefined;
+    if (costRaw !== '') {
+      const c = parseStrictWasteNum(costRaw);
+      if (c === null || c <= 0 || c > MAX_WASTE_COST) {
+        showManualWasteMessage(`Estimated cost must be between ₱0.01 and ₱${MAX_WASTE_COST.toLocaleString()} (or leave blank to auto-calculate).`, 'error');
+        $('#manualWasteCost')?.focus();
+        return;
+      }
+      parsedCost = c;
+    }
+
+    if (reason.length > 255) {
+      showManualWasteMessage('Reason / description cannot exceed 255 characters.', 'error');
+      $('#manualWasteReason')?.focus();
+      return;
+    }
+
+    if (deductStock && itemId) {
+      const matched = (_comboboxItems || []).find(it => String(it.item_id) === String(itemId));
+      if (matched) {
+        const curStock = Number(matched.current_stock);
+        if (Number.isFinite(curStock) && parsedAmount > curStock + 0.00001) {
+          showManualWasteMessage(`Cannot deduct ${parsedAmount} ${matched.unit_measure} of "${matched.name}": only ${curStock} ${matched.unit_measure} remaining in stock.`, 'error');
+          $('#manualWasteAmount')?.focus();
+          return;
+        }
+      }
     }
 
     if (btn) {
@@ -365,9 +426,9 @@ window.CafeFlow = window.CafeFlow || {};
       const payload = {
         item_id: itemId ? parseInt(itemId, 10) : undefined,
         item_name: itemName,
-        unit: unit,
-        amount_wasted: parseFloat(amount),
-        cost_php: cost ? parseFloat(cost) : undefined,
+        unit: unitLower === 'l' ? 'L' : unitLower,
+        amount_wasted: parsedAmount,
+        cost_php: parsedCost,
         deduct_inventory: deductStock,
         quantity: 1,
         reason: reason || 'Manual waste entry',
@@ -1142,25 +1203,28 @@ window.CafeFlow = window.CafeFlow || {};
     // Date Pickers
     const hDatePicker = $('#wasteHourlyDatePicker');
     if (hDatePicker) hDatePicker.addEventListener('change', (e) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value || '')) return;
       _selectedDate = e.target.value;
       loadWasteReport();
     });
 
     const dDatePicker = $('#wasteDailyDatePicker');
     if (dDatePicker) dDatePicker.addEventListener('change', (e) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value || '')) return;
       _selectedDate = e.target.value;
       loadWasteReport();
     });
 
     const wDatePicker = $('#wasteWeeklyDatePicker');
     if (wDatePicker) wDatePicker.addEventListener('change', (e) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value || '')) return;
       _selectedWeekStart = e.target.value;
       loadWasteReport();
     });
 
     const mPicker = $('#wasteMonthPicker');
     if (mPicker) mPicker.addEventListener('change', (e) => {
-      if (e.target.value) {
+      if (/^\d{4}-\d{2}$/.test(e.target.value || '')) {
         _selectedMonth = e.target.value;
         loadWasteReport();
       }
@@ -1168,7 +1232,9 @@ window.CafeFlow = window.CafeFlow || {};
 
     const ySelect = $('#wasteYearSelect');
     if (ySelect) ySelect.addEventListener('change', (e) => {
-      _selectedYear = Number(e.target.value);
+      const yr = parseInt(e.target.value, 10);
+      if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) return;
+      _selectedYear = yr;
       loadWasteReport();
     });
 

@@ -96,13 +96,13 @@ $output = fopen('php://output', 'w');
 fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
 // Title metadata
-fputcsv($output, ['DK Cafe - CafeFlow POS Transaction Export']);
-fputcsv($output, ['Reporting Period:', $rangeLabel]);
-fputcsv($output, ['Generated At:', date('Y-m-d H:i:s')]);
-fputcsv($output, []); // Empty row
+write_spreadsheet_csv_row($output, ['DK Cafe - CafeFlow POS Transaction Export']);
+write_spreadsheet_csv_row($output, ['Reporting Period:', $rangeLabel]);
+write_spreadsheet_csv_row($output, ['Generated At:', date('Y-m-d H:i:s')]);
+write_spreadsheet_csv_row($output, []); // Empty row
 
 // Header row
-fputcsv($output, [
+write_spreadsheet_csv_row($output, [
     'Receipt No',
     'Date & Time',
     'Status',
@@ -154,8 +154,8 @@ foreach ($transactions as $tx) {
 }
 
 // Summary Row
-fputcsv($output, []);
-fputcsv($output, [
+write_spreadsheet_csv_row($output, []);
+write_spreadsheet_csv_row($output, [
     'TOTAL COMPLETED SALES',
     '',
     '',

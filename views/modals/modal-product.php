@@ -4,7 +4,7 @@
       <div class="modal-head">
         <h2>Manage Products</h2>
         <div class="modal-search-wrap">
-          <input type="search" id="manageProductSearch" class="search-input" placeholder="Filter products by name or category (e.g. Espresso, Croffle)...">
+          <input type="search" id="manageProductSearch" class="search-input" maxlength="100" placeholder="Filter products by name or category (e.g. Espresso, Croffle)...">
           <button type="button" class="search-clear" id="manageProductSearchClearBtn" hidden title="Clear search">✕</button>
         </div>
         <div class="modal-actions">
@@ -97,7 +97,7 @@
           <!-- Base/Fixed Price for single-sized items or fallback -->
           <div id="pBasePriceWrap" style="margin-top: 10px;" hidden>
             <label id="pBasePriceLabel">Single / Fixed Price (₱) *
-              <input id="pPrice" inputmode="decimal" placeholder="0.00" required>
+              <input type="number" id="pPrice" min="0" max="999999.99" step="0.01" inputmode="decimal" placeholder="0.00" required>
             </label>
           </div>
           <input type="hidden" id="pStock" value="0">
@@ -134,15 +134,29 @@
                   <input type="text" id="quickSupplyName" maxlength="100" placeholder="e.g. Arabica Beans" autocomplete="off">
                 </label>
                 <label>Unit Measure *
-                  <input type="text" id="quickSupplyUnit" maxlength="20" placeholder="e.g. g, ml, pcs, shots" autocomplete="off">
+                  <input type="text" id="quickSupplyUnit" maxlength="20" list="quickSupplyUnitList" placeholder="e.g. g, ml, pcs, shots" autocomplete="off">
+                  <datalist id="quickSupplyUnitList">
+                    <option value="g"></option>
+                    <option value="kg"></option>
+                    <option value="ml"></option>
+                    <option value="L"></option>
+                    <option value="pcs"></option>
+                    <option value="shots"></option>
+                    <option value="sack"></option>
+                    <option value="packs"></option>
+                    <option value="bottles"></option>
+                    <option value="cans"></option>
+                    <option value="cups"></option>
+                    <option value="boxes"></option>
+                  </datalist>
                 </label>
               </div>
               <div class="sheet-grid-2">
                 <label>Starting Stock
-                  <input type="number" id="quickSupplyStock" inputmode="decimal" placeholder="0" min="0" step="any">
+                  <input type="number" id="quickSupplyStock" inputmode="decimal" placeholder="0" min="0" max="9999999" step="0.01">
                 </label>
                 <label>Restock Alert At
-                  <input type="number" id="quickSupplyThreshold" inputmode="decimal" placeholder="0" min="0" step="any">
+                  <input type="number" id="quickSupplyThreshold" inputmode="decimal" placeholder="0" min="0" max="9999999" step="0.01">
                 </label>
               </div>
               <p class="form-error" id="quickSupplyError" hidden></p>

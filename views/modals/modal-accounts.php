@@ -4,7 +4,7 @@
       <div class="modal-head">
         <h2>Account Management</h2>
         <div class="modal-search-wrap">
-          <input type="search" id="accountSearch" class="search-input" placeholder="Search accounts by name, username, email..." autocomplete="off">
+          <input type="search" id="accountSearch" class="search-input" maxlength="100" placeholder="Search accounts by name, username, email..." autocomplete="off">
           <button type="button" class="search-clear" id="accountSearchClearBtn" hidden title="Clear search">✕</button>
         </div>
         <div class="modal-actions">
@@ -116,13 +116,13 @@
           <div class="sheet-grid-2">
             <label><span id="accPassLabel">Password *</span>
               <div class="pass-input-wrap">
-                <input type="password" id="accPassword" minlength="6" placeholder="Min. 6 characters">
+                <input type="password" id="accPassword" minlength="6" maxlength="72" placeholder="Min. 6 characters">
                 <button type="button" class="btn-toggle-pass" data-target="accPassword" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </label>
             <label><span id="accPassConfirmLabel">Confirm Password *</span>
               <div class="pass-input-wrap">
-                <input type="password" id="accConfirmPassword" minlength="6" placeholder="Repeat password">
+                <input type="password" id="accConfirmPassword" minlength="6" maxlength="72" placeholder="Repeat password">
                 <button type="button" class="btn-toggle-pass" data-target="accConfirmPassword" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
               </div>
             </label>
@@ -151,14 +151,14 @@
 
         <div class="sheet-grid-2">
           <label>New Password *
-            <div class="pass-input-wrap">
-              <input type="password" id="resetNewPass" minlength="6" placeholder="Min. 6 characters" required>
-              <button type="button" class="btn-toggle-pass" data-target="resetNewPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
-            </div>
-          </label>
-          <label>Confirm Password *
-            <div class="pass-input-wrap">
-              <input type="password" id="resetConfirmPass" minlength="6" placeholder="Repeat password" required>
+              <div class="pass-input-wrap">
+                <input type="password" id="resetNewPass" minlength="6" maxlength="72" placeholder="Min. 6 characters" required>
+                <button type="button" class="btn-toggle-pass" data-target="resetNewPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+              </div>
+            </label>
+            <label>Confirm Password *
+              <div class="pass-input-wrap">
+                <input type="password" id="resetConfirmPass" minlength="6" maxlength="72" placeholder="Repeat password" required>
               <button type="button" class="btn-toggle-pass" data-target="resetConfirmPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
             </div>
           </label>
@@ -188,7 +188,7 @@
 
         <label style="display: block;">Confirm Manager Password *
           <div class="pass-input-wrap">
-            <input type="password" id="reset2faManagerPass" placeholder="Enter your manager password" required>
+            <input type="password" id="reset2faManagerPass" maxlength="256" placeholder="Enter your manager password" required>
             <button type="button" class="btn-toggle-pass" data-target="reset2faManagerPass" tabindex="-1" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
           </div>
         </label>

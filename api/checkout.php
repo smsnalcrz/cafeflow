@@ -68,11 +68,21 @@ if (!in_array($method, ['Cash', 'GCash'], true)) {
 $pdo = db();
 
 $tsCol = db_qi($pdo, 'timestamp');
-$idempotencyKey = isset($body['idempotency_key']) && is_string($body['idempotency_key']) ? trim($body['idempotency_key']) : null;
-if ($idempotencyKey !== null && $idempotencyKey !== '') {
-    if (strlen($idempotencyKey) > 64 || !preg_match('/^[A-Za-z0-9_\-]+$/', $idempotencyKey)) {
+$idempotencyKey = null;
+if (array_key_exists('idempotency_key', $body) && $body['idempotency_key'] !== null) {
+    $rawKey = cf_str($body['idempotency_key']);
+    if ($rawKey === null) {
         fail(422, 'Invalid idempotency key format.');
     }
+    $trimmedKey = trim($rawKey);
+    if ($trimmedKey !== '') {
+        if (strlen($trimmedKey) > 64 || !preg_match('/^[A-Za-z0-9_\-]+$/', $trimmedKey)) {
+            fail(422, 'Invalid idempotency key format.');
+        }
+        $idempotencyKey = $trimmedKey;
+    }
+}
+if ($idempotencyKey !== null) {
     $existingStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, {$tsCol} FROM transactions WHERE idempotency_key = ? LIMIT 1");
     $existingStmt->execute([$idempotencyKey]);
     $existingTx = $existingStmt->fetch(PDO::FETCH_ASSOC);
@@ -434,7 +444,14 @@ if (!$sufficiency['ok']) {
 
 $subtotal = round($totalCents / 100, 2);
 
-$discountType = strtolower(trim((string)($body['discount_type'] ?? 'none')));
+$rawDiscountType = $body['discount_type'] ?? 'none';
+if (!is_string($rawDiscountType)) {
+    fail(422, 'Invalid discount type.');
+}
+$discountType = strtolower(trim($rawDiscountType));
+if (!in_array($discountType, ['none', 'senior_pwd', 'custom_percent', 'custom_fixed'], true)) {
+    fail(422, 'Unsupported discount type.');
+}
 
 $discountIdNo = null;
 
@@ -452,11 +469,15 @@ $total = $subtotal;
 
 if ($discountType === 'senior_pwd') {
     // Senior Citizen (RA 9994) & PWD (RA 10754) 20% Discount
-    $idNum = trim((string)($body['discount_id_no'] ?? ''));
-    if ($idNum === '' || strlen($idNum) < 3) {
-        fail(422, 'Senior Citizen / PWD ID or Booklet Number is required to avail the 20% discount.');
+    $rawIdNum = cf_str($body['discount_id_no'] ?? null);
+    $idNum = $rawIdNum !== null ? trim($rawIdNum) : '';
+    if ($idNum === '' || cf_str_len($idNum) < 3) {
+        fail(422, 'Senior Citizen / PWD ID or Booklet Number (minimum 3 characters) is required to avail the 20% discount.');
     }
-    $discountIdNo = substr($idNum, 0, 100);
+    if (strlen($idNum) > 100) {
+        fail(422, 'Senior Citizen / PWD ID or Booklet Number must not exceed 100 characters.');
+    }
+    $discountIdNo = $idNum;
     $discountReason = 'Senior Citizen / PWD Discount (20%)';
     $discountRate = 20.00;
 
@@ -469,13 +490,24 @@ if ($discountType === 'senior_pwd') {
     if ($rate === null) {
         fail(422, 'Promotional discount percentage must be between 1% and 50%.');
     }
+    $rawDiscReason = $body['discount_reason'] ?? 'Promotional Discount';
+    if (!is_string($rawDiscReason)) {
+        fail(422, 'Invalid discount reason.');
+    }
+    $cleanDiscReason = trim($rawDiscReason);
+    if (strlen($cleanDiscReason) > 255) {
+        fail(422, 'Discount reason must not exceed 255 characters.');
+    }
     $discountRate = (float)$rate;
     $discount = round($subtotal * ($discountRate / 100), 2);
     $discountedBase = max(0, $subtotal - $discount);
     $tax = 0.00; // No VAT
     $total = round($discountedBase, 2);
-    $discountReason = trim((string)($body['discount_reason'] ?? 'Promotional Discount'));
+    $discountReason = $cleanDiscReason !== '' ? $cleanDiscReason : 'Promotional Discount';
 } elseif ($discountType === 'custom_fixed') {
+    if ($subtotal <= 0.0) {
+        fail(422, 'Order subtotal must be greater than ₱0.00 to apply a fixed discount.');
+    }
     $maxFixed = in_array(strtolower($user['role'] ?? ''), ['manager', 'admin'], true)
         ? $subtotal
         : round($subtotal * 0.50, 2);
@@ -485,12 +517,20 @@ if ($discountType === 'senior_pwd') {
             ? 'Promotional discount amount must be greater than 0 and not exceed order subtotal.'
             : 'Cashier fixed discount cannot exceed 50% of order subtotal without manager authorization.');
     }
+    $rawDiscReason = $body['discount_reason'] ?? 'Fixed Discount Voucher';
+    if (!is_string($rawDiscReason)) {
+        fail(422, 'Invalid discount reason.');
+    }
+    $cleanDiscReason = trim($rawDiscReason);
+    if (strlen($cleanDiscReason) > 255) {
+        fail(422, 'Discount reason must not exceed 255 characters.');
+    }
     $discount = (float)$fixedAmt;
     $discountRate = $subtotal > 0 ? round(($discount / $subtotal) * 100, 2) : 0.00;
     $discountedBase = max(0, $subtotal - $discount);
     $tax = 0.00; // No VAT
     $total = round($discountedBase, 2);
-    $discountReason = trim((string)($body['discount_reason'] ?? 'Fixed Discount Voucher'));
+    $discountReason = $cleanDiscReason !== '' ? $cleanDiscReason : 'Fixed Discount Voucher';
 } else {
     $discountType = 'none';
     $discount = 0.00;
@@ -511,11 +551,11 @@ $referenceNumber = null;
 
 if ($method === 'Cash') {
 
-    $amountPaidInput = as_decimal($body['amount_paid'] ?? null, 0, 999999.99);
+    $amountPaidInput = as_decimal($body['amount_paid'] ?? null, 0, 9999999.99);
 
     if ($amountPaidInput === null) {
 
-        fail(422, 'Please enter the cash amount tendered.');
+        fail(422, 'Please enter a valid cash amount tendered (₱0.00 to ₱9,999,999.99, up to 2 decimals).');
 
     }
 
@@ -540,9 +580,13 @@ if ($method === 'Cash') {
     $changeDue = round($amountPaid - (float)$total, 2);
 
 } elseif ($method === 'GCash') {
-    $ref = trim((string)($body['reference_number'] ?? ''));
-    if ($ref === '' || strlen($ref) < 6 || strlen($ref) > 30 || !preg_match('/^[A-Za-z0-9\-]+$/', $ref)) {
-        fail(422, 'A valid GCash Reference Number (6–30 alphanumeric characters) is required for GCash transactions.');
+    $rawRef = $body['reference_number'] ?? null;
+    if (!is_string($rawRef)) {
+        fail(422, 'GCash Reference Number must be a 10-digit numeric string (letters, decimals, and scientific notation are not allowed).');
+    }
+    $ref = trim($rawRef);
+    if (!preg_match('/^[0-9]{10}$/', $ref)) {
+        fail(422, 'A valid GCash Reference Number (exactly 10 numeric digits) is required for GCash transactions.');
     }
     $referenceNumber = $ref;
     $amountPaid = (float)$total;

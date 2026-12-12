@@ -10,7 +10,7 @@
           </div>
         </div>
         <div class="modal-search-wrap">
-          <input type="search" id="auditSearch" class="search-input" placeholder="Search by user, action, target ID, IP..." autocomplete="off">
+          <input type="search" id="auditSearch" class="search-input" maxlength="200" placeholder="Search by user, action, target ID, IP..." autocomplete="off">
           <button type="button" class="search-clear" id="auditSearchClearBtn" hidden title="Clear search">✕</button>
         </div>
         <div class="modal-actions">
@@ -54,8 +54,8 @@
           <select id="auditStaffFilter" class="audit-select" aria-label="Filter by staff member">
             <option value="">All Staff Members</option>
           </select>
-          <input type="date" id="auditDateFrom" class="audit-date-input" title="From Date">
-          <input type="date" id="auditDateTo" class="audit-date-input" title="To Date">
+          <input type="date" id="auditDateFrom" class="audit-date-input" min="2020-01-01" max="2099-12-31" title="From Date">
+          <input type="date" id="auditDateTo" class="audit-date-input" min="2020-01-01" max="2099-12-31" title="To Date">
           <button type="button" class="btn ghost btn-sm" id="auditResetDateBtn" style="padding:6px 10px;" title="Reset Dates">Reset</button>
         </div>
       </div>

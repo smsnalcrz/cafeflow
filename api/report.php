@@ -25,14 +25,10 @@ require_method('GET');
 $tz = new DateTimeZone('Asia/Manila');
 $now = new DateTimeImmutable('now', $tz);
 
-if (isset($_GET['month']) && !is_string($_GET['month'])) {
-    fail(400, 'Invalid month parameter.');
-}
-if (isset($_GET['date']) && !is_string($_GET['date'])) {
-    fail(400, 'Invalid date parameter.');
-}
-if (isset($_GET['year']) && !is_string($_GET['year'])) {
-    fail(400, 'Invalid year parameter.');
+foreach (['range', 'date', 'month', 'year', 'start', 'end', 'format'] as $qp) {
+    if (isset($_GET[$qp]) && !is_string($_GET[$qp])) {
+        fail(400, "Invalid {$qp} parameter.");
+    }
 }
 $rangeParam = is_string($_GET['range'] ?? null) ? trim($_GET['range']) : null;
 $dateParam  = is_string($_GET['date'] ?? null)  ? trim($_GET['date'])  : null;
@@ -40,16 +36,33 @@ $monthParam = is_string($_GET['month'] ?? null) ? trim($_GET['month']) : null;
 $yearParam  = is_string($_GET['year'] ?? null)  ? trim($_GET['year'])  : null;
 $startParam = is_string($_GET['start'] ?? null) ? trim($_GET['start']) : null;
 $endParam   = is_string($_GET['end'] ?? null)   ? trim($_GET['end'])   : null;
-$format     = is_string($_GET['format'] ?? null)? trim($_GET['format']): 'json';
+$format     = is_string($_GET['format'] ?? null)? trim(strtolower($_GET['format'])) : 'json';
+if ($format === '') {
+    $format = 'json';
+}
+if ($format !== 'json') {
+    fail(422, 'Unsupported report format.');
+}
 
-// Helper: strictly parse YYYY-MM-DD
+// Helper: strictly parse YYYY-MM-DD within 2000..2100
 $parseDate = static function (?string $str, DateTimeZone $tz): ?DateTimeImmutable {
-    if (!$str || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $str)) {
+    $clean = cf_valid_iso_date($str, 2000, 2100);
+    if ($clean === null) {
         return null;
     }
-    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $str, $tz);
-    return ($dt && $dt->format('Y-m-d') === $str) ? $dt : null;
+    $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $clean, $tz);
+    return ($dt && $dt->format('Y-m-d') === $clean) ? $dt : null;
 };
+
+if ($yearParam !== null && $yearParam !== '' && !preg_match('/^\d{4}$/', $yearParam)) {
+    fail(400, 'Invalid year. Must be a 4-digit year between 2000 and 2100.');
+}
+if (($endParam !== null && $endParam !== '') && ($startParam === null || $startParam === '')) {
+    fail(400, 'Start date is required when end date is specified.');
+}
+if ($rangeParam === 'custom' && (($startParam === null || $startParam === '') || ($endParam === null || $endParam === ''))) {
+    fail(400, 'Both start and end dates are required for custom range.');
+}
 
 $rangeType = 'today';
 $label = '';
@@ -78,14 +91,12 @@ if ($rangeParam === 'year' || ($yearParam && preg_match('/^\d{4}$/', (string)$ye
 // -----------------------------------------------------------------------------
 elseif ($monthParam || ($rangeParam === 'month' && ($monthParam || ($startParam && preg_match('/^\d{4}-\d{2}$/', $startParam))))) {
     $rawMonth = $monthParam ?? $startParam;
-    if (!preg_match('/^(\d{4})-(\d{2})$/', $rawMonth, $m)) {
-        fail(400, 'Invalid month format. Use YYYY-MM.');
+    if (cf_valid_iso_month($rawMonth, 2000, 2100) === null) {
+        fail(400, 'Invalid month format or range. Use YYYY-MM between 2000 and 2100.');
     }
+    preg_match('/^(\d{4})-(\d{2})$/', $rawMonth, $m);
     $year = (int)$m[1];
     $month = (int)$m[2];
-    if ($month < 1 || $month > 12) {
-        fail(400, 'Invalid month. Must be between 01 and 12.');
-    }
 
     $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-%02d-01', $year, $month), $tz);
     $dtEnd   = $dtStart->modify('+1 month'); // first day of next month 00:00:00 (exclusive)

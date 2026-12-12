@@ -39,13 +39,17 @@ if (!validate_csrf_token($csrf)) {
     fail(403, 'CSRF security token invalid or missing.');
 }
 
-$itemName = trim((string)($body['item_name'] ?? ''));
+$rawItemName = cf_str($body['item_name'] ?? null);
+$itemName = $rawItemName !== null ? trim($rawItemName) : '';
 if ($itemName === '' || strlen($itemName) > 100) {
-    fail(422, 'Please enter the material or supply name (maximum 100 characters).');
+    fail(422, 'Please enter the material or supply name (1 to 100 characters).');
 }
 
-$unitRaw = trim((string)($body['unit'] ?? 'pcs'));
-$unit = normalize_inventory_unit($unitRaw);
+$rawUnitInput = array_key_exists('unit', $body) && $body['unit'] !== null ? cf_str($body['unit']) : 'pcs';
+if ($rawUnitInput === null || trim($rawUnitInput) === '') {
+    fail(422, 'Unit is required. Please select a valid unit measure.');
+}
+$unit = normalize_inventory_unit(trim($rawUnitInput));
 $validUnits = ['g', 'kg', 'ml', 'l', 'pcs', 'shots', 'sack', 'packs', 'bottles', 'cans', 'cups', 'boxes'];
 if (!in_array($unit, $validUnits, true)) {
     fail(422, 'Invalid unit. Please select a valid unit measure (g, kg, ml, L, pcs, sack).');
@@ -54,32 +58,57 @@ $unitDisplay = ($unit === 'l') ? 'L' : $unit;
 
 $amount = as_decimal($body['amount_wasted'] ?? null, 0.01, 999999.99);
 if ($amount === null) {
-    fail(422, 'Please enter a valid amount wasted (must be greater than 0).');
+    fail(422, 'Please enter a valid amount wasted (0.01 to 999,999.99).');
 }
-
 $amountFloat = (float) $amount;
 
-$costInput = as_decimal($body['cost_php'] ?? null, 0.00, 999999.99);
-$costFloat = ($costInput !== null && (float)$costInput > 0.0) ? (float)$costInput : 0.0;
+$costFloat = 0.0;
+$hasExplicitCost = array_key_exists('cost_php', $body) && $body['cost_php'] !== null && $body['cost_php'] !== '';
+if ($hasExplicitCost) {
+    $costInput = as_decimal($body['cost_php'], 0.01, 999999.99);
+    if ($costInput === null) {
+        fail(422, 'Estimated cost must be a valid positive amount (₱0.01 to ₱999,999.99).');
+    }
+    $costFloat = (float) $costInput;
+}
 
-$reason = trim((string)($body['reason'] ?? ''));
+$rawReason = array_key_exists('reason', $body) && $body['reason'] !== null ? cf_str($body['reason']) : '';
+if ($rawReason === null) {
+    fail(422, 'Invalid reason format.');
+}
+$reason = trim($rawReason);
 if ($reason === '') {
     $reason = 'Manual waste entry';
 }
 if (strlen($reason) > 255) {
-    $reason = substr($reason, 0, 255);
+    fail(422, 'Reason must not exceed 255 characters.');
 }
 
-$quantity = as_int($body['quantity'] ?? 1, 1, 999);
-if ($quantity === null) {
-    $quantity = 1;
+$quantity = 1;
+if (array_key_exists('quantity', $body) && $body['quantity'] !== null && $body['quantity'] !== '') {
+    $q = as_int($body['quantity'], 1, 999);
+    if ($q === null) {
+        fail(422, 'Quantity must be a whole number between 1 and 999.');
+    }
+    $quantity = $q;
 }
 
-$reqItemId = as_int($body['item_id'] ?? null, 1, 4294967295);
+$reqItemId = null;
+$hasExplicitItemId = array_key_exists('item_id', $body) && $body['item_id'] !== null && $body['item_id'] !== '';
+if ($hasExplicitItemId) {
+    $reqItemId = as_int($body['item_id'], 1, 4294967295);
+    if ($reqItemId === null) {
+        fail(422, 'Invalid inventory item ID.');
+    }
+}
+
 $deductStock = true;
-if (array_key_exists('deduct_inventory', $body)) {
-    $parsedDeduct = filter_var($body['deduct_inventory'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-    $deductStock = $parsedDeduct !== null ? $parsedDeduct : (bool) $body['deduct_inventory'];
+if (array_key_exists('deduct_inventory', $body) && $body['deduct_inventory'] !== null) {
+    $parsedDeduct = cf_bool($body['deduct_inventory']);
+    if ($parsedDeduct === null) {
+        fail(422, 'Invalid deduct_inventory flag.');
+    }
+    $deductStock = $parsedDeduct;
 }
 
 $pdo = db();
@@ -88,9 +117,15 @@ try {
     // Check if the item corresponds to an inventory stock supply
     $matchedItem = null;
     if ($reqItemId !== null) {
-        $invCheck = $pdo->prepare('SELECT item_id, name, unit_measure, current_stock FROM inventory WHERE item_id = ? FOR UPDATE');
+        $invCheck = $pdo->prepare('SELECT item_id, name, unit_measure, current_stock, is_active FROM inventory WHERE item_id = ? FOR UPDATE');
         $invCheck->execute([$reqItemId]);
         $matchedItem = $invCheck->fetch();
+        if (!$matchedItem) {
+            fail(404, "Selected inventory supply #{$reqItemId} was not found.");
+        }
+        if ((int) ($matchedItem['is_active'] ?? 1) !== 1) {
+            fail(422, "Selected inventory supply \"{$matchedItem['name']}\" is inactive and cannot be deducted.");
+        }
     }
     if (!$matchedItem) {
         $invCheck = $pdo->prepare('SELECT item_id, name, unit_measure, current_stock FROM inventory WHERE LOWER(name) = LOWER(?) AND is_active = 1 LIMIT 1 FOR UPDATE');
@@ -117,27 +152,38 @@ try {
     }
 
     // Auto-estimate ingredient cost after canonical item name and unit resolution
-    if ($costFloat <= 0.0) {
+    if (!$hasExplicitCost) {
         $estCents = estimate_ingredient_cost_cents($itemName, $unit, $amountFloat);
         $costFloat = round($estCents / 100, 2);
-    }
-    if ($costFloat <= 0.0) {
-        $costFloat = 1.00; // Minimum fallback ₱1.00 for material loss accounting
+        if ($costFloat <= 0.0) {
+            $costFloat = 1.00; // Minimum fallback ₱1.00 when omitted
+        }
     }
     $costCents = (int) round($costFloat * 100);
 
-    if ($matchedItem) {
-
-        if ($deductStock) {
-            $deductStmt = $pdo->prepare('
-                UPDATE inventory
-                   SET current_stock = GREATEST(0, current_stock - ?)
-                 WHERE item_id = ?
-            ');
-            $deductStmt->execute([$amountFloat, $matchedItemId]);
-            $inventoryDeducted = true;
-            $newStock = max(0.0, (float)$matchedItem['current_stock'] - $amountFloat);
+    if ($matchedItem && $deductStock) {
+        $availStock = (float) $matchedItem['current_stock'];
+        if ($amountFloat > $availStock + 1e-6) {
+            fail(422, sprintf(
+                'Cannot log %.2f %s of waste for "%s": only %.2f %s currently available in stock.',
+                $amountFloat,
+                $unit,
+                $itemName,
+                $availStock,
+                $unit
+            ));
         }
+        $deductStmt = $pdo->prepare('
+            UPDATE inventory
+               SET current_stock = current_stock - ?
+             WHERE item_id = ? AND current_stock >= ?
+        ');
+        $deductStmt->execute([$amountFloat, $matchedItemId, $amountFloat]);
+        if ($deductStmt->rowCount() === 0) {
+            fail(409, "Concurrent update: insufficient stock remaining for \"{$itemName}\".");
+        }
+        $inventoryDeducted = true;
+        $newStock = max(0.0, $availStock - $amountFloat);
     }
 
     $nowExpr = db_now_expr($pdo);

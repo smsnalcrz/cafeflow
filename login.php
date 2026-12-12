@@ -123,7 +123,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
           <div class="auth-field">
             <label for="loginIdentifier">Username or Email</label>
             <div class="auth-input-box">
-              <input type="text" id="loginIdentifier" class="auth-input" placeholder="e.g. barista or user@cafeflow.com" required autocomplete="username" autofocus>
+              <input type="text" id="loginIdentifier" class="auth-input" maxlength="100" placeholder="e.g. barista or user@cafeflow.com" required autocomplete="username" autofocus>
             </div>
           </div>
 
@@ -133,7 +133,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
               <button type="button" class="auth-link-btn" id="forgotPassLink">Forgot password?</button>
             </div>
             <div class="auth-input-box">
-              <input type="password" id="loginPassword" class="auth-input has-toggle" placeholder="Enter your password" required autocomplete="current-password">
+              <input type="password" id="loginPassword" class="auth-input has-toggle" maxlength="256" placeholder="Enter your password" required autocomplete="current-password">
               <button type="button" class="toggle-pass-btn" data-target="loginPassword" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
             </div>
           </div>
@@ -301,7 +301,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
             <div class="auth-field">
               <label for="direct2faIdentifier">Username or Email</label>
               <div class="auth-input-box">
-                <input type="text" id="direct2faIdentifier" class="auth-input" placeholder="e.g. barista or user@cafeflow.com" required autocomplete="username">
+                <input type="text" id="direct2faIdentifier" class="auth-input" maxlength="100" placeholder="e.g. barista or user@cafeflow.com" required autocomplete="username">
               </div>
             </div>
 
@@ -364,7 +364,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
               <div class="auth-field">
                 <label for="forgotIdentifierInput">Enter your Username or Email</label>
                 <div class="auth-input-box">
-                  <input type="text" id="forgotIdentifierInput" class="auth-input" placeholder="e.g. barista or user@cafeflow.com" required autocomplete="username">
+                  <input type="text" id="forgotIdentifierInput" class="auth-input" maxlength="100" placeholder="e.g. barista or user@cafeflow.com" required autocomplete="username">
                 </div>
                 <p style="font-size: 12.5px; color: var(--muted); margin: 6px 0 0; line-height: 1.4;">
                   You will verify your identity using your Google Authenticator app before creating a new password.
@@ -436,7 +436,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
               <div class="auth-field">
                 <label for="resetNewPassword">New Password</label>
                 <div class="auth-input-box">
-                  <input type="password" id="resetNewPassword" class="auth-input has-toggle" placeholder="At least 6 characters" required autocomplete="new-password">
+                  <input type="password" id="resetNewPassword" class="auth-input has-toggle" minlength="6" maxlength="72" placeholder="6 to 72 characters" required autocomplete="new-password">
                   <button type="button" class="toggle-pass-btn" data-target="resetNewPassword" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
                 </div>
               </div>
@@ -444,7 +444,7 @@ $ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
               <div class="auth-field">
                 <label for="resetConfirmPassword">Confirm New Password</label>
                 <div class="auth-input-box">
-                  <input type="password" id="resetConfirmPassword" class="auth-input has-toggle" placeholder="Re-enter new password" required autocomplete="new-password">
+                  <input type="password" id="resetConfirmPassword" class="auth-input has-toggle" minlength="6" maxlength="72" placeholder="Re-enter new password" required autocomplete="new-password">
                   <button type="button" class="toggle-pass-btn" data-target="resetConfirmPassword" aria-label="Show password" title="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
                 </div>
               </div>

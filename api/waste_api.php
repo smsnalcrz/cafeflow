@@ -33,22 +33,62 @@ require_method('GET');
 $tz = new DateTimeZone('Asia/Manila');
 $now = new DateTimeImmutable('now', $tz);
 
-$period     = strtolower(trim((string)($_GET['period'] ?? 'daily')));
+$rawPeriod = $_GET['period'] ?? 'daily';
+if (!is_string($rawPeriod)) {
+    fail(400, 'Invalid waste period parameter.');
+}
+$period = strtolower(trim($rawPeriod));
+if (!in_array($period, ['daily', 'weekly', 'monthly', 'yearly', 'hourly'], true)) {
+    fail(400, 'Unsupported waste period. Allowed values: daily, weekly, monthly, yearly, hourly.');
+}
+
+foreach (['date', 'week', 'month', 'year', 'start', 'end', 'search'] as $strKey) {
+    if (isset($_GET[$strKey]) && !is_string($_GET[$strKey])) {
+        fail(400, "Invalid {$strKey} parameter format.");
+    }
+}
+
 $dateParam  = $_GET['date']  ?? null;
 $weekParam  = $_GET['week']  ?? null;
 $monthParam = $_GET['month'] ?? null;
 $yearParam  = $_GET['year']  ?? null;
 $startParam = $_GET['start'] ?? null;
 $endParam   = $_GET['end']   ?? null;
-$productId  = as_int($_GET['product_id'] ?? null, 1, 4294967295);
-$itemId     = as_int($_GET['item_id'] ?? null, 1, 4294967295);
-$userId     = as_int($_GET['user_id'] ?? null, 1, 4294967295);
-$search     = trim((string)($_GET['search'] ?? ''));
-$limit      = as_int($_GET['limit'] ?? 100, 1, 500) ?? 100;
-$offset     = as_int($_GET['offset'] ?? 0, 0, 100000) ?? 0;
+
+$productId = null;
+if (isset($_GET['product_id']) && $_GET['product_id'] !== '') {
+    $productId = as_int($_GET['product_id'], 1, 4294967295);
+    if ($productId === null) fail(400, 'Invalid product_id parameter.');
+}
+$itemId = null;
+if (isset($_GET['item_id']) && $_GET['item_id'] !== '') {
+    $itemId = as_int($_GET['item_id'], 1, 4294967295);
+    if ($itemId === null) fail(400, 'Invalid item_id parameter.');
+}
+$userId = null;
+if (isset($_GET['user_id']) && $_GET['user_id'] !== '') {
+    $userId = as_int($_GET['user_id'], 1, 4294967295);
+    if ($userId === null) fail(400, 'Invalid user_id parameter.');
+}
+
+$search = trim((string)($_GET['search'] ?? ''));
+if (cf_str_len($search) > 150) {
+    fail(400, 'Search query must not exceed 150 characters.');
+}
+
+$limit = 100;
+if (isset($_GET['limit']) && $_GET['limit'] !== '') {
+    $limit = as_int($_GET['limit'], 1, 500);
+    if ($limit === null) fail(400, 'Limit must be an integer between 1 and 500.');
+}
+$offset = 0;
+if (isset($_GET['offset']) && $_GET['offset'] !== '') {
+    $offset = as_int($_GET['offset'], 0, 100000);
+    if ($offset === null) fail(400, 'Offset must be an integer between 0 and 100000.');
+}
 
 $parseDate = static function (?string $str, DateTimeZone $tz): ?DateTimeImmutable {
-    if (!$str || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $str)) {
+    if ($str === null || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $str)) {
         return null;
     }
     $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $str, $tz);
@@ -62,10 +102,11 @@ $periodLabel = '';
 $startDateStr = '';
 $endDateStr = '';
 
-if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$yearParam) && !$monthParam && $period !== 'monthly')) {
+if ($period === 'yearly' || ($yearParam !== null && $yearParam !== '' && preg_match('/^\d{4}$/', $yearParam) && ($monthParam === null || $monthParam === '') && $period !== 'monthly')) {
     $period = 'yearly';
-    $rawYear = (int) ($yearParam ?? $now->format('Y'));
-    if ($rawYear < 2000 || $rawYear > 2100) {
+    $yearSource = ($yearParam !== null && $yearParam !== '') ? $yearParam : $now->format('Y');
+    $rawYear = as_int($yearSource, 2000, 2100);
+    if ($rawYear === null) {
         fail(400, 'Invalid year. Must be between 2000 and 2100.');
     }
     $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-01-01', $rawYear), $tz);
@@ -75,14 +116,17 @@ if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$year
     $periodLabel  = sprintf('Year %04d (Annual Waste Analytics)', $rawYear);
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
-} elseif ($period === 'monthly' || $monthParam) {
+} elseif ($period === 'monthly' || ($monthParam !== null && $monthParam !== '')) {
     $period = 'monthly';
-    $rawMonth = $monthParam ?? $dateParam ?? $startParam;
-    if ($rawMonth && is_string($rawMonth) && preg_match('/^(\d{4})-(\d{2})$/', $rawMonth, $m)) {
+    $rawMonth = ($monthParam !== null && $monthParam !== '') ? $monthParam : (($dateParam !== null && $dateParam !== '') ? $dateParam : $startParam);
+    if ($rawMonth !== null && $rawMonth !== '') {
+        if (!preg_match('/^(\d{4})-(\d{2})$/', $rawMonth, $m)) {
+            fail(400, 'Invalid month. Format must be YYYY-MM.');
+        }
         $rawYear = (int)$m[1];
         $rawMonthNum = (int)$m[2];
         if ($rawYear < 2000 || $rawYear > 2100 || $rawMonthNum < 1 || $rawMonthNum > 12) {
-            fail(400, 'Invalid month. Format must be YYYY-MM.');
+            fail(400, 'Invalid month. Format must be YYYY-MM between 2000 and 2100.');
         }
         $dtStart = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-%02d-01', $rawYear, $rawMonthNum), $tz);
     } else {
@@ -94,13 +138,13 @@ if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$year
     $periodLabel  = $dtStart->format('F Y') . ' (Monthly Waste Audit)';
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
-} elseif ($period === 'weekly' || $weekParam) {
+} elseif ($period === 'weekly' || ($weekParam !== null && $weekParam !== '')) {
     $period = 'weekly';
-    $rawWeek = $weekParam ?? $startParam ?? $dateParam;
-    if ($rawWeek) {
+    $rawWeek = ($weekParam !== null && $weekParam !== '') ? $weekParam : (($startParam !== null && $startParam !== '') ? $startParam : $dateParam);
+    if ($rawWeek !== null && $rawWeek !== '') {
         $dtStart = $parseDate($rawWeek, $tz);
-        if (!$dtStart) {
-            fail(400, 'Invalid week start date format. Use YYYY-MM-DD.');
+        if (!$dtStart || (int)$dtStart->format('Y') < 2000 || (int)$dtStart->format('Y') > 2100) {
+            fail(400, 'Invalid week start date format. Use YYYY-MM-DD (2000-2100).');
         }
     } else {
         $dtStart = (new DateTimeImmutable('today', $tz))->modify('-6 days');
@@ -112,10 +156,10 @@ if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$year
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
 } elseif ($period === 'hourly') {
-    $rawDate = $dateParam ?? $startParam;
-    if ($rawDate) {
+    $rawDate = ($dateParam !== null && $dateParam !== '') ? $dateParam : $startParam;
+    if ($rawDate !== null && $rawDate !== '') {
         $dtStart = $parseDate($rawDate, $tz);
-        if (!$dtStart) {
+        if (!$dtStart || (int)$dtStart->format('Y') < 2000 || (int)$dtStart->format('Y') > 2100) {
             fail(400, 'Invalid date format for hourly breakdown. Use YYYY-MM-DD.');
         }
     } else {
@@ -128,13 +172,13 @@ if ($period === 'yearly' || ($yearParam && preg_match('/^\d{4}$/', (string)$year
     $startDateStr = $dtStart->format('Y-m-d');
     $endDateStr   = $lastDay->format('Y-m-d');
 } else {
-    // Default: daily view
+    // Daily view
     $period = 'daily';
-    $rawDate = $dateParam ?? $startParam;
-    if ($rawDate) {
+    $rawDate = ($dateParam !== null && $dateParam !== '') ? $dateParam : $startParam;
+    if ($rawDate !== null && $rawDate !== '') {
         $dtStart = $parseDate($rawDate, $tz);
-        if (!$dtStart) {
-            fail(400, 'Invalid date format. Use YYYY-MM-DD.');
+        if (!$dtStart || (int)$dtStart->format('Y') < 2000 || (int)$dtStart->format('Y') > 2100) {
+            fail(400, 'Invalid date format. Use YYYY-MM-DD (2000-2100).');
         }
     } else {
         $dtStart = new DateTimeImmutable('today', $tz);
@@ -171,15 +215,15 @@ if ($userId !== null) {
     $wasteParams[':user_id'] = $userId;
 }
 if ($search !== '') {
-    $exactId = (int) preg_replace('/\D/', '', $search);
+    $exactId = ctype_digit(ltrim($search, '#')) ? as_int(ltrim($search, '#'), 1, 2147483647) : null;
     $ilike = db_ilike($pdo);
-    if ($exactId > 0) {
+    if ($exactId !== null) {
         $wasteWhere[] = "(wl.product_name {$ilike} :search OR wl.item_name {$ilike} :search OR wl.reason {$ilike} :search OR wl.transaction_id = :search_exact)";
         $wasteParams[':search_exact'] = $exactId;
     } else {
         $wasteWhere[] = "(wl.product_name {$ilike} :search OR wl.item_name {$ilike} :search OR wl.reason {$ilike} :search)";
     }
-    $wasteParams[':search'] = '%' . $search . '%';
+    $wasteParams[':search'] = '%' . cf_escape_like($search) . '%';
 }
 
 $wasteWhereSql = implode(' AND ', $wasteWhere);

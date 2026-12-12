@@ -1320,28 +1320,41 @@ window.CafeFlow = window.CafeFlow || {};
     const dPicker = $('#predDatePicker');
     if (dPicker) {
       dPicker.addEventListener('change', () => {
-        if (dPicker.value) { _targetDate = dPicker.value; loadPredictiveView(); }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dPicker.value || '')) {
+          _targetDate = dPicker.value;
+          loadPredictiveView();
+        }
       });
     }
 
     const s7Picker = $('#pred7DayPicker');
     if (s7Picker) {
       s7Picker.addEventListener('change', () => {
-        if (s7Picker.value) { _startDate7 = s7Picker.value; loadPredictiveView(); }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s7Picker.value || '')) {
+          _startDate7 = s7Picker.value;
+          loadPredictiveView();
+        }
       });
     }
 
     const mPicker = $('#predMonthPicker');
     if (mPicker) {
       mPicker.addEventListener('change', () => {
-        if (mPicker.value) { _targetMonth = mPicker.value; loadPredictiveView(); }
+        if (/^\d{4}-\d{2}$/.test(mPicker.value || '')) {
+          _targetMonth = mPicker.value;
+          loadPredictiveView();
+        }
       });
     }
 
     const yPicker = $('#predYearPicker');
     if (yPicker) {
       yPicker.addEventListener('change', () => {
-        if (yPicker.value) { _targetYear = Number(yPicker.value); loadPredictiveView(); }
+        const yr = parseInt(yPicker.value, 10);
+        if (Number.isInteger(yr) && yr >= 2020 && yr <= 2035) {
+          _targetYear = yr;
+          loadPredictiveView();
+        }
       });
     }
 

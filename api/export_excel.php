@@ -18,11 +18,21 @@ require_method('GET');
 $pdo = db();
 $tz = new DateTimeZone('Asia/Manila');
 
-$dateParam  = $_GET['date']  ?? null;
-$startParam = $_GET['start'] ?? null;
-$endParam   = $_GET['end']   ?? null;
+foreach (['date', 'start', 'end', 'type', 'mode', 'start_date', 'month', 'year', 'cutoff_date'] as $qp) {
+    if (isset($_GET[$qp]) && !is_string($_GET[$qp])) {
+        fail(400, "Invalid {$qp} parameter.");
+    }
+}
+
+$dateParam  = isset($_GET['date'])  ? trim($_GET['date'])  : null;
+$startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
+$endParam   = isset($_GET['end'])   ? trim($_GET['end'])   : null;
 $allParam   = !empty($_GET['all']);
-$typeParam  = strtolower($_GET['type'] ?? 'sales');
+$typeParam  = isset($_GET['type']) && trim($_GET['type']) !== '' ? strtolower(trim($_GET['type'])) : 'sales';
+
+if (!in_array($typeParam, ['sales', 'predictive', 'inventory'], true)) {
+    fail(422, 'Unsupported export type. Supported types are sales, predictive, and inventory.');
+}
 
 if ($typeParam === 'predictive' && strtolower((string)($currentUser['role'] ?? '')) !== 'manager') {
     fail(403, 'Access denied: Predictive Machine Learning Analytics exports are restricted to Store Managers.');
@@ -35,7 +45,7 @@ function is_valid_iso_date(?string $str): bool {
     $y = (int) $m[1];
     $mo = (int) $m[2];
     $d = (int) $m[3];
-    return $y >= 2020 && $y <= 2035 && checkdate($mo, $d, $y);
+    return $y >= 2000 && $y <= 2100 && checkdate($mo, $d, $y);
 }
 
 /**
@@ -79,10 +89,19 @@ $filenameSuffix = '';
 if ($allParam) {
     $periodLabel = 'All Available Transactions';
     $filenameSuffix = 'All_' . date('Ymd_His');
-} elseif (is_valid_iso_date($startParam) && is_valid_iso_date($endParam)) {
+} elseif ($startParam !== null && $startParam !== '' || $endParam !== null && $endParam !== '') {
+    if (!is_valid_iso_date($startParam) || !is_valid_iso_date($endParam)) {
+        fail(422, 'Both start and end dates must be valid YYYY-MM-DD dates.');
+    }
+    if ($startParam > $endParam) {
+        fail(422, 'Start date cannot be after end date.');
+    }
     $periodLabel = "$startParam to $endParam";
     $filenameSuffix = "{$startParam}_to_{$endParam}";
-} elseif (is_valid_iso_date($dateParam)) {
+} elseif ($dateParam !== null && $dateParam !== '') {
+    if (!is_valid_iso_date($dateParam)) {
+        fail(422, 'Invalid date parameter. Use YYYY-MM-DD.');
+    }
     $periodLabel = $dateParam;
     $filenameSuffix = $dateParam;
     $startParam = null;
@@ -94,6 +113,24 @@ if ($allParam) {
     $endParam = null;
     $periodLabel = $today;
     $filenameSuffix = $today;
+}
+
+if ($typeParam === 'predictive') {
+    if (isset($_GET['mode']) && trim($_GET['mode']) !== '' && !in_array(strtolower(trim($_GET['mode'])), ['daily', '7days', 'month', 'year'], true)) {
+        fail(422, 'Unsupported predictive mode. Choose daily, 7days, month, or year.');
+    }
+    if (isset($_GET['cutoff_date']) && trim($_GET['cutoff_date']) !== '' && !is_valid_iso_date(trim($_GET['cutoff_date']))) {
+        fail(422, 'Invalid cutoff_date parameter. Use YYYY-MM-DD.');
+    }
+    if (isset($_GET['start_date']) && trim($_GET['start_date']) !== '' && !is_valid_iso_date(trim($_GET['start_date']))) {
+        fail(422, 'Invalid start_date parameter. Use YYYY-MM-DD.');
+    }
+    if (isset($_GET['month']) && trim($_GET['month']) !== '' && cf_valid_iso_month(trim($_GET['month']), 2000, 2100) === null) {
+        fail(422, 'Invalid month parameter. Use YYYY-MM.');
+    }
+    if (isset($_GET['year']) && trim($_GET['year']) !== '' && as_int(trim($_GET['year']), 2000, 2100) === null) {
+        fail(422, 'Invalid year parameter (2000-2100).');
+    }
 }
 
 $tempFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cf_xlsx_' . uniqid() . '.xlsx';

@@ -84,7 +84,7 @@ $integer = static function (string $key, int $min, int $max, ?int $default) use 
     if ($value === false) send_json(['success' => false, 'error' => "Invalid $key filter."], 422);
     return $value;
 };
-$userId = $integer('user_id', 1, 4294967295, null);
+$userId = $integer('user_id', 1, 2147483647, null);
 $limit = $integer('limit', 1, 200, 50);
 $offset = $integer('offset', 0, PHP_INT_MAX, 0);
 if (!in_array($category, ['', 'all', 'navigation', 'pos_order', 'inventory', 'catalog', 'account', 'security', 'system'], true)) {
@@ -141,7 +141,7 @@ if ($search !== '') {
         OR l.target_id {$ilike} :kw4
         OR l.ip_address {$ilike} :kw5
     )";
-    $kw = '%' . $search . '%';
+    $kw = '%' . cf_escape_like($search) . '%';
     $params[':kw1'] = $kw;
     $params[':kw2'] = $kw;
     $params[':kw3'] = $kw;

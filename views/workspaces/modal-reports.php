@@ -30,20 +30,20 @@
 
           <div class="picker-group" id="datePickerGroup" hidden>
             <label for="reportDatePicker" class="picker-label">Date:</label>
-            <input type="date" id="reportDatePicker" class="date-input">
+            <input type="date" id="reportDatePicker" class="date-input" min="2020-01-01" max="2099-12-31">
             <button type="button" class="btn ghost small" id="jumpTodayBtn">Jump to Today</button>
           </div>
 
           <div class="picker-group" id="sevenDayPickerGroup" hidden>
             <label for="report7DayPicker" class="picker-label">7-Day Start:</label>
-            <input type="date" id="report7DayPicker" class="date-input">
+            <input type="date" id="report7DayPicker" class="date-input" min="2020-01-01" max="2099-12-31">
             <span class="pill-range" id="report7DayBadge">7-Day Span</span>
             <button type="button" class="btn ghost small" id="jumpLast7Btn">Last 7 Days</button>
           </div>
 
           <div class="picker-group" id="monthPickerGroup" hidden>
             <label for="reportMonthPicker" class="picker-label">Month:</label>
-            <input type="month" id="reportMonthPicker" class="date-input">
+            <input type="month" id="reportMonthPicker" class="date-input" min="2020-01" max="2099-12">
             <button type="button" class="btn ghost small" id="jumpThisMonthBtn">This Month</button>
           </div>
 

@@ -77,11 +77,15 @@ $data = $isForm ? $_POST : read_json();
 
 // CSRF Validation
 $csrfToken = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
-if (!validate_csrf_token($csrfToken)) {
+if (!is_string($csrfToken) || !validate_csrf_token($csrfToken)) {
     fail(403, 'CSRF security token invalid or missing. Please refresh and try again.');
 }
 
-$action = trim($data['action'] ?? '');
+$actionRaw = $data['action'] ?? null;
+if (!is_string($actionRaw)) {
+    fail(422, 'Invalid action parameter.');
+}
+$action = trim($actionRaw);
 $clientIp = get_client_ip();
 
 // Fetch fresh user record
@@ -104,10 +108,11 @@ if ($action === 'setup_init') {
     }
 
     // Require current password for security verification
-    $password = (string) ($data['password'] ?? $data['current_password'] ?? '');
-    if ($password === '') {
+    $passwordRaw = $data['password'] ?? ($data['current_password'] ?? null);
+    if (!is_string($passwordRaw) || $passwordRaw === '' || strlen($passwordRaw) > 256) {
         fail(422, 'Current password is required to configure Two-Factor Authentication.');
     }
+    $password = $passwordRaw;
 
     if (!password_verify($password, $targetUser['password_hash'])) {
         record_login_attempt($clientIp, (string)$targetUser['username'], false, $pdo);
@@ -159,7 +164,11 @@ if ($action === 'setup_confirm') {
         fail(400, '2FA setup session has expired or is invalid. Please start enrollment again.');
     }
 
-    $code = trim($data['code'] ?? '');
+    $codeRaw = $data['code'] ?? null;
+    if (!is_string($codeRaw)) {
+        fail(422, 'Authentication code must be a 6-digit string.');
+    }
+    $code = trim($codeRaw);
     if (!preg_match('/^\d{6}$/', $code)) {
         record_2fa_attempt($activeUserId, $clientIp, 'totp', false, $pdo);
         fail(422, 'Please enter a valid 6-digit authentication code.');
@@ -243,12 +252,17 @@ if ($action === 'disable_2fa') {
         fail(429, 'Too many failed verification attempts. Please wait 15 minutes before trying again.');
     }
 
-    $password = (string) ($data['password'] ?? $data['current_password'] ?? '');
-    $code = trim($data['code'] ?? '');
-
-    if ($password === '') {
+    $passwordRaw = $data['password'] ?? ($data['current_password'] ?? null);
+    $codeRaw = $data['code'] ?? null;
+    if (!is_string($passwordRaw) || $passwordRaw === '' || strlen($passwordRaw) > 256) {
         fail(422, 'Current password is required to disable Two-Factor Authentication.');
     }
+    if (!is_string($codeRaw)) {
+        fail(422, 'A valid 6-digit authentication code string is required to disable 2FA.');
+    }
+    $password = $passwordRaw;
+    $code = trim($codeRaw);
+
     if (!password_verify($password, $targetUser['password_hash'])) {
         record_login_attempt($clientIp, (string)$targetUser['username'], false, $pdo);
         fail(401, 'Incorrect password. Verification failed.');
@@ -324,12 +338,17 @@ if ($action === 'regenerate_recovery_codes') {
         fail(429, 'Too many failed verification attempts. Please wait 15 minutes before trying again.');
     }
 
-    $password = (string) ($data['password'] ?? $data['current_password'] ?? '');
-    $code = trim($data['code'] ?? '');
-
-    if ($password === '') {
+    $passwordRaw = $data['password'] ?? ($data['current_password'] ?? null);
+    $codeRaw = $data['code'] ?? null;
+    if (!is_string($passwordRaw) || $passwordRaw === '' || strlen($passwordRaw) > 256) {
         fail(422, 'Current password is required to regenerate recovery codes.');
     }
+    if (!is_string($codeRaw)) {
+        fail(422, 'A valid 6-digit authentication code string is required.');
+    }
+    $password = $passwordRaw;
+    $code = trim($codeRaw);
+
     if (!password_verify($password, $targetUser['password_hash'])) {
         record_login_attempt($clientIp, (string)$targetUser['username'], false, $pdo);
         fail(401, 'Incorrect password. Verification failed.');

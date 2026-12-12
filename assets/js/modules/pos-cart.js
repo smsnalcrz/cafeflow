@@ -13,6 +13,7 @@ window.CafeFlow = window.CafeFlow || {};
   const api = window.CafeFlow.api;
   const state = window.CafeFlow.state;
 
+  const MAX_CART_LINES = 50;
   const lineCents = l => Math.round(l.price * 100) * l.qty;
 
   function addToCart(p, oz = null, sizeLabel = null, customPrice = null) {
@@ -33,8 +34,16 @@ window.CafeFlow = window.CafeFlow || {};
 
     const line = state.cart.get(key);
     if (line) {
+      if (line.qty >= MAX_QTY) {
+        toast(`Maximum quantity (${MAX_QTY}) reached for ${p.name}.`, 'warn', 2500);
+        return;
+      }
       line.qty = Math.min(line.qty + 1, MAX_QTY);
     } else {
+      if (state.cart.size >= MAX_CART_LINES) {
+        toast(`Cart limit reached (max ${MAX_CART_LINES} distinct items per transaction).`, 'error', 3500);
+        return;
+      }
       state.cart.set(key, {
         id: p.product_id,
         key,
@@ -91,6 +100,10 @@ window.CafeFlow = window.CafeFlow || {};
       if (badge) badge.textContent = String(count);
       const mobTotal = $('#mobOrderTotal');
       if (mobTotal) mobTotal.textContent = money(calc.payable);
+      const mobCash = $('#mobPayCashBtn');
+      const mobGcash = $('#mobPayGcashBtn');
+      if (mobCash) mobCash.disabled = Boolean(state.submitting);
+      if (mobGcash) mobGcash.disabled = Boolean(state.submitting);
     } else {
       mobBar.hidden = true;
       document.body.classList.remove('has-mob-dock');
@@ -134,7 +147,7 @@ window.CafeFlow = window.CafeFlow || {};
         h('span', { class: 'stepper' },
           h('button', { type: 'button', 'aria-label': 'One less ' + l.name, text: '−', onclick: () => changeQty(l.key, -1) }),
           h('b', { text: String(l.qty) }),
-          h('button', { type: 'button', 'aria-label': 'One more ' + l.name, text: '+', onclick: () => changeQty(l.key, 1) })),
+          h('button', { type: 'button', disabled: l.qty >= MAX_QTY, 'aria-label': 'One more ' + l.name, text: '+', onclick: () => changeQty(l.key, 1) })),
         h('span', { class: 'line-total', text: money(lineCents(l) / 100) })));
     }
 
@@ -181,14 +194,18 @@ window.CafeFlow = window.CafeFlow || {};
     let tax = 0;
     let payable = gross;
 
+    let discRateVal = 0;
+    let discRateRaw = '';
     if (discType === 'senior_pwd') {
       discount = Math.round((gross * 0.20) * 100) / 100;
       tax = 0.00;
       payable = Math.round((gross - discount) * 100) / 100;
     } else if (discType === 'custom_percent') {
-      const rawRate = parseFloat($('#cartDiscountRate')?.value) || 0;
-      const rate = Math.max(0, Math.min(50, rawRate));
-      discount = Math.round((gross * (rate / 100)) * 100) / 100;
+      discRateRaw = String($('#cartDiscountRate')?.value || '').trim();
+      const rateValid = /^\d+(?:\.\d{1,2})?$/.test(discRateRaw);
+      const rawRate = rateValid ? Number(discRateRaw) : NaN;
+      discRateVal = (Number.isFinite(rawRate) && rawRate >= 1 && rawRate <= 50) ? rawRate : 0;
+      discount = Math.round((gross * (discRateVal / 100)) * 100) / 100;
       tax = 0.00;
       payable = Math.max(0, Math.round((gross - discount) * 100) / 100);
     } else {
@@ -204,10 +221,53 @@ window.CafeFlow = window.CafeFlow || {};
       payable,
       discType,
       seniorId: $('#cartSeniorIdNo')?.value?.trim() || '',
-      discRate: discType === 'custom_percent'
-        ? Math.max(0, Math.min(50, parseFloat($('#cartDiscountRate')?.value) || 0))
-        : 0
+      discRate: discRateVal,
+      discRateRaw
     };
+  }
+
+  function validateCartDiscount(calc) {
+    if (calc.discType === 'senior_pwd') {
+      if (!calc.seniorId || calc.seniorId.length < 3 || calc.seniorId.length > 100) {
+        toast('Senior Citizen / PWD ID or Booklet Number must be 3 to 100 characters.', 'error', 3500);
+        $('#cartSeniorIdNo')?.focus();
+        return false;
+      }
+    } else if (calc.discType === 'custom_percent') {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(calc.discRateRaw) || calc.discRate < 1 || calc.discRate > 50) {
+        toast('Promotional discount percentage must be between 1% and 50% (up to 2 decimal places).', 'error', 3500);
+        $('#cartDiscountRate')?.focus();
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function setSheetErr(el, msg) {
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.style.display = 'block';
+    } else {
+      el.textContent = '';
+      el.style.display = 'none';
+    }
+  }
+
+  function validateCashInputStr(raw, total) {
+    const clean = String(raw ?? '').trim();
+    if (!clean) return { ok: false, val: 0, msg: 'Please enter the cash amount tendered.' };
+    if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) {
+      return { ok: false, val: 0, msg: 'Enter a valid non-negative cash amount (up to 2 decimal places).' };
+    }
+    const val = Number(clean);
+    if (!Number.isFinite(val) || val > 9999999.99) {
+      return { ok: false, val: 0, msg: 'Cash amount must not exceed ₱9,999,999.99.' };
+    }
+    if (val + 1e-6 < total) {
+      return { ok: false, val, msg: `Insufficient tender: short by ${money(Math.max(0, total - val))}.` };
+    }
+    return { ok: true, val, msg: '' };
   }
 
   function resetDiscountControls() {
@@ -224,21 +284,19 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   function openPayModal() {
+    if (state.cart.size === 0 || state.submitting) return;
     const calc = getCartCalculations();
-    if (state.cart.size === 0) return;
-    if (calc.discType === 'senior_pwd' && !calc.seniorId) {
-      toast('Please enter Senior Citizen / PWD ID or Booklet Number before checkout.', 'error', 3500);
-      $('#cartSeniorIdNo')?.focus();
-      return;
-    }
+    if (!validateCartDiscount(calc)) return;
     const total = calc.payable;
 
     const dueEl = $('#payDueAmount');
     if (dueEl) dueEl.textContent = money(total);
+    const errEl = $('#payModalError');
+    setSheetErr(errEl, '');
     const input = $('#payTenderedInput');
     if (input) {
       input.value = total.toFixed(2);
-      updatePayChange(total, total);
+      updatePayChange(input.value, total);
     }
 
     // Build quick amounts
@@ -259,7 +317,7 @@ window.CafeFlow = window.CafeFlow || {};
           onclick: (e) => {
             if (input) {
               input.value = p.toFixed(2);
-              updatePayChange(p, total);
+              updatePayChange(input.value, total);
             }
             $$('.quick-amt-btn', quickBox).forEach(b => b.classList.remove('active'));
             e.currentTarget.classList.add('active');
@@ -269,11 +327,11 @@ window.CafeFlow = window.CafeFlow || {};
 
       if (input) {
         input.oninput = () => {
-          const val = parseFloat(input.value) || 0;
-          updatePayChange(val, total);
+          updatePayChange(input.value, total);
+          const v = Number(String(input.value || '').trim());
           $$('.quick-amt-btn', quickBox).forEach(b => {
             const btnVal = parseFloat(b.textContent.replace(/[^0-9.]/g, '')) || 0;
-            b.classList.toggle('active', Math.abs(btnVal - val) < 0.01);
+            b.classList.toggle('active', Number.isFinite(v) && Math.abs(btnVal - v) < 0.01);
           });
         };
       }
@@ -287,32 +345,59 @@ window.CafeFlow = window.CafeFlow || {};
     }
   }
 
-  function updatePayChange(tendered, total) {
-    const change = Math.max(0, tendered - total);
+  function updatePayChange(tenderedRaw, total) {
+    const check = validateCashInputStr(tenderedRaw, total);
+    const numVal = Number(String(tenderedRaw ?? '').trim());
+    const change = (Number.isFinite(numVal) && numVal > total) ? (numVal - total) : 0;
     const changeEl = $('#payChangeAmount');
     if (changeEl) changeEl.textContent = money(change);
+    const errEl = $('#payModalError');
+    setSheetErr(errEl, check.ok ? '' : check.msg);
     const confirmBtn = $('#confirmCashPayBtn');
-    if (confirmBtn) confirmBtn.disabled = tendered < total;
+    if (confirmBtn) confirmBtn.disabled = !check.ok || state.submitting;
   }
 
   function closePayModal() {
     const pm = $('#payModal');
     if (pm) pm.hidden = true;
+    setSheetErr($('#payModalError'), '');
+  }
+
+  function validateGcashRefInput(raw) {
+    const val = String(raw ?? '').trim();
+    if (!val) return { ok: false, val: '', msg: 'Please enter the 10-digit GCash Reference Number.' };
+    if (!/^[0-9]{10}$/.test(val)) {
+      return { ok: false, val, msg: 'GCash Reference Number must be exactly 10 numeric digits.' };
+    }
+    return { ok: true, val, msg: '' };
+  }
+
+  function syncGcashModalState() {
+    const refInp = $('#gcashRefInput');
+    const confirmBtn = $('#confirmGcashBtn');
+    const errEl = $('#gcashModalError');
+    const res = validateGcashRefInput(refInp ? refInp.value : '');
+    if (refInp && refInp.value !== '' && !res.ok) {
+      setSheetErr(errEl, res.msg);
+    } else {
+      setSheetErr(errEl, '');
+    }
+    if (confirmBtn) confirmBtn.disabled = !res.ok || state.submitting;
+    return res;
   }
 
   function openGcashModal() {
     const calc = getCartCalculations();
     if (state.cart.size === 0 || state.submitting) return;
-    if (calc.discType === 'senior_pwd' && !calc.seniorId) {
-      toast('Please enter Senior Citizen / PWD ID or Booklet Number before proceeding.', 'error', 3500);
-      $('#cartSeniorIdNo')?.focus();
-      return;
-    }
+    if (!validateCartDiscount(calc)) return;
     const dueEl = $('#gcashDueAmount');
     if (dueEl) dueEl.textContent = money(calc.payable);
     const refInp = $('#gcashRefInput');
     if (refInp) {
       refInp.value = '';
+      setSheetErr($('#gcashModalError'), '');
+      const confirmBtn = $('#confirmGcashBtn');
+      if (confirmBtn) confirmBtn.disabled = true;
       const gm = $('#gcashModal');
       if (gm) gm.hidden = false;
       refInp.focus();
@@ -322,16 +407,13 @@ window.CafeFlow = window.CafeFlow || {};
   function closeGcashModal() {
     const gm = $('#gcashModal');
     if (gm) gm.hidden = true;
+    setSheetErr($('#gcashModalError'), '');
   }
 
   async function checkout(method, amountPaid = null, extra = {}) {
     if (state.submitting || state.cart.size === 0) return;
     const calc = getCartCalculations();
-    if (calc.discType === 'senior_pwd' && !calc.seniorId) {
-      toast('Please enter Senior Citizen / PWD ID or Booklet Number.', 'error', 3500);
-      $('#cartSeniorIdNo')?.focus();
-      return;
-    }
+    if (!validateCartDiscount(calc)) return;
 
     state.submitting = true;
     renderCart();
@@ -443,29 +525,65 @@ window.CafeFlow = window.CafeFlow || {};
     const cancelPayBtn = $('#cancelPayBtn');
     if (cancelPayBtn) cancelPayBtn.addEventListener('click', closePayModal);
     const confirmCashBtn = $('#confirmCashPayBtn');
-    if (confirmCashBtn) {
-      confirmCashBtn.addEventListener('click', () => {
-        const input = $('#payTenderedInput');
-        const val = parseFloat(input?.value) || 0;
-        checkout('Cash', val);
+    const submitCashPayment = () => {
+      const input = $('#payTenderedInput');
+      const calc = getCartCalculations();
+      const check = validateCashInputStr(input ? input.value : '', calc.payable);
+      if (!check.ok) {
+        setSheetErr($('#payModalError'), check.msg);
+        input?.focus();
+        return;
+      }
+      checkout('Cash', String(input.value).trim());
+    };
+    if (confirmCashBtn) confirmCashBtn.addEventListener('click', submitCashPayment);
+    const payInput = $('#payTenderedInput');
+    if (payInput) {
+      payInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCashPayment();
+        }
       });
     }
 
     // GCash Modal
     const cancelGcashBtn = $('#cancelGcashBtn');
     if (cancelGcashBtn) cancelGcashBtn.addEventListener('click', closeGcashModal);
+    const gcashRefInp = $('#gcashRefInput');
+    if (gcashRefInp) {
+      gcashRefInp.addEventListener('input', () => {
+        const cleaned = gcashRefInp.value.replace(/\D/g, '').slice(0, 10);
+        if (gcashRefInp.value !== cleaned) gcashRefInp.value = cleaned;
+        syncGcashModalState();
+      });
+      gcashRefInp.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+        const cleaned = text.replace(/\D/g, '').slice(0, 10);
+        gcashRefInp.value = cleaned;
+        syncGcashModalState();
+      });
+      gcashRefInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const btn = $('#confirmGcashBtn');
+          if (btn && !btn.disabled) btn.click();
+        }
+      });
+    }
     const confirmGcashBtn = $('#confirmGcashBtn');
     if (confirmGcashBtn) {
       confirmGcashBtn.addEventListener('click', () => {
-        const refInp = $('#gcashRefInput');
-        const ref = refInp ? refInp.value.trim() : '';
-        if (!ref || ref.length < 6) {
-          toast('Please enter a valid GCash Reference Number (minimum 6 characters).', 'error', 3500);
-          refInp?.focus();
+        const res = syncGcashModalState();
+        if (!res.ok) {
+          setSheetErr($('#gcashModalError'), res.msg);
+          toast(res.msg, 'error', 3500);
+          gcashRefInp?.focus();
           return;
         }
         const calc = getCartCalculations();
-        checkout('GCash', calc.payable, { reference_number: ref });
+        checkout('GCash', calc.payable, { reference_number: res.val });
       });
     }
   }

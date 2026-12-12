@@ -660,9 +660,19 @@ window.CafeFlow = window.CafeFlow || {};
     // Account Form Save
     const accForm = $('#accountForm');
     if (accForm) {
+      accForm.addEventListener('input', () => {
+        const errBox = $('#accountSheetError');
+        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+      });
       accForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const saveBtn = $('#accountSheetSaveBtn');
+        if (saveBtn && saveBtn.disabled) return;
+
         const errBox = $('#accountSheetError');
+        const showAccErr = msg => {
+          if (errBox) { errBox.textContent = msg; errBox.hidden = false; }
+        };
         if (errBox) {
           errBox.hidden = true;
           errBox.textContent = '';
@@ -678,28 +688,31 @@ window.CafeFlow = window.CafeFlow || {};
         const pass = $('#accPassword') ? $('#accPassword').value : '';
         const confirmPass = $('#accConfirmPassword') ? $('#accConfirmPassword').value : '';
 
-        if (!fullName) {
-          if (errBox) { errBox.textContent = 'Full Name is required.'; errBox.hidden = false; }
-          return;
+        if (fullName.length < 2 || fullName.length > 100) {
+          return showAccErr('Full Name is required (2-100 characters).');
         }
-        if (!isEdit && !username) {
-          if (errBox) { errBox.textContent = 'Username is required.'; errBox.hidden = false; }
-          return;
+        if (!isEdit && !/^[a-zA-Z0-9_.-]{3,50}$/.test(username)) {
+          return showAccErr('Username must be 3-50 characters (letters, digits, _, ., -).');
         }
-        if (!isEdit && (!pass || pass.length < 6)) {
-          if (errBox) { errBox.textContent = 'Password must be at least 6 characters.'; errBox.hidden = false; }
-          return;
+        if (email.length > 100 || (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))) {
+          return showAccErr('Please enter a valid email address (max 100 characters).');
         }
-        if (isEdit && pass && pass.length < 6) {
-          if (errBox) { errBox.textContent = 'New password must be at least 6 characters.'; errBox.hidden = false; }
-          return;
+        if (!['barista', 'manager'].includes(role)) {
+          return showAccErr('Please choose a valid role (Barista or Manager).');
         }
-        if (pass && pass !== confirmPass) {
-          if (errBox) { errBox.textContent = 'Passwords do not match.'; errBox.hidden = false; }
-          return;
+        if (!['active', 'inactive', 'pending'].includes(status)) {
+          return showAccErr('Please choose a valid account status.');
+        }
+        if (!isEdit && (pass.length < 6 || pass.length > 72)) {
+          return showAccErr('Password must be 6 to 72 characters.');
+        }
+        if (isEdit && pass && (pass.length < 6 || pass.length > 72)) {
+          return showAccErr('New password must be 6 to 72 characters.');
+        }
+        if (pass !== confirmPass) {
+          return showAccErr('Passwords do not match.');
         }
 
-        const saveBtn = $('#accountSheetSaveBtn');
         if (saveBtn) {
           saveBtn.disabled = true;
           saveBtn.textContent = 'Saving…';
@@ -747,8 +760,15 @@ window.CafeFlow = window.CafeFlow || {};
     // Reset Password Form Submit
     const resetForm = $('#resetPassForm');
     if (resetForm) {
+      resetForm.addEventListener('input', () => {
+        const errBox = $('#resetPassError');
+        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+      });
       resetForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const saveBtn = $('#resetPassSaveBtn');
+        if (saveBtn && saveBtn.disabled) return;
+
         const errBox = $('#resetPassError');
         if (errBox) {
           errBox.hidden = true;
@@ -759,9 +779,9 @@ window.CafeFlow = window.CafeFlow || {};
         const newPass = $('#resetNewPass') ? $('#resetNewPass').value : '';
         const confirmPass = $('#resetConfirmPass') ? $('#resetConfirmPass').value : '';
 
-        if (!newPass || newPass.length < 6) {
+        if (!newPass || newPass.length < 6 || newPass.length > 72) {
           if (errBox) {
-            errBox.textContent = 'New password must be at least 6 characters.';
+            errBox.textContent = 'New password must be 6 to 72 characters.';
             errBox.hidden = false;
           }
           return;
@@ -774,7 +794,6 @@ window.CafeFlow = window.CafeFlow || {};
           return;
         }
 
-        const saveBtn = $('#resetPassSaveBtn');
         if (saveBtn) {
           saveBtn.disabled = true;
           saveBtn.textContent = 'Resetting…';
@@ -817,8 +836,15 @@ window.CafeFlow = window.CafeFlow || {};
 
     const reset2faForm = $('#reset2faForm');
     if (reset2faForm) {
+      reset2faForm.addEventListener('input', () => {
+        const errBox = $('#reset2faError');
+        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+      });
       reset2faForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const saveBtn = $('#reset2faSubmitBtn');
+        if (saveBtn && saveBtn.disabled) return;
+
         const errBox = $('#reset2faError');
         if (errBox) {
           errBox.hidden = true;
@@ -836,7 +862,6 @@ window.CafeFlow = window.CafeFlow || {};
           return;
         }
 
-        const saveBtn = $('#reset2faSubmitBtn');
         if (saveBtn) {
           saveBtn.disabled = true;
           saveBtn.textContent = 'Resetting…';

@@ -182,7 +182,11 @@ if (!validate_csrf_token($csrf)) {
     fail(403, 'CSRF security token invalid or missing.');
 }
 
-$action = $data['action'] ?? '';
+$actionRaw = $data['action'] ?? '';
+if (!is_string($actionRaw)) {
+    fail(422, 'Invalid action.');
+}
+$action = trim($actionRaw);
 
 function supabase_storage_config(): ?array
 {
@@ -299,9 +303,48 @@ function handle_image_upload(?array $file): ?string
 
 function parse_bool_flag(mixed $val): bool
 {
-    if (is_bool($val)) return $val;
-    $parsed = filter_var($val, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    $parsed = cf_bool($val);
     return $parsed ?? false;
+}
+
+function parse_incoming_sizes(array $data, bool $isCoffee, bool $isBeverage): array
+{
+    if (!array_key_exists('sizes_json', $data) || $data['sizes_json'] === null || $data['sizes_json'] === '') {
+        return [];
+    }
+    $raw = $data['sizes_json'];
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+            fail(422, 'Invalid cup sizes JSON payload.');
+        }
+    } elseif (is_array($raw)) {
+        $decoded = $raw;
+    } else {
+        fail(422, 'Invalid cup sizes format.');
+    }
+
+    if (!$isBeverage && !empty($decoded)) {
+        fail(422, 'Food, pastry, and snack categories must use fixed pricing rather than beverage cup sizes.');
+    }
+
+    foreach ($decoded as $s) {
+        if (!is_array($s)) {
+            fail(422, 'All cup size entries must be valid objects.');
+        }
+        $ozVal = as_int($s['oz'] ?? null, 1, 128);
+        if ($ozVal === null) {
+            fail(422, 'Cup size oz must be a valid integer between 1 and 128.');
+        }
+        if ($isCoffee && !in_array($ozVal, [12, 16], true)) {
+            fail(422, 'DK Cafe Coffee items exclusively use 12oz Hot and 16oz Cold (22oz is not permitted for Coffee).');
+        }
+        $sPrice = as_decimal($s['price'] ?? null, 0.00, 999999.99);
+        if ($sPrice === null) {
+            fail(422, 'All cup size prices must be valid amounts of 0.00 or more (up to 999,999.99).');
+        }
+    }
+    return $decoded;
 }
 
 function insert_product_sizes(PDO $pdo, int $productId, bool $isCoffee, array $incomingSizes, ?string $price12oz, ?string $price16oz, ?string $price22oz): void
@@ -317,13 +360,24 @@ function insert_product_sizes(PDO $pdo, int $productId, bool $isCoffee, array $i
             if ($sOz === null) {
                 fail(422, 'Cup size oz must be a positive integer.');
             }
-            $sTemp = trim((string)($s['temp'] ?? 'Cold'));
-            $isHot = strtolower($sTemp) === 'hot' || str_contains(strtolower((string)($s['label'] ?? '')), 'hot');
-            $sCode = substr(trim((string)(!empty($s['code']) ? $s['code'] : ($sOz . 'oz' . ($isHot ? '_hot' : '')))), 0, 30);
-            $sLabel = substr(trim((string)(!empty($s['label']) ? $s['label'] : ($sOz . 'oz ' . $sTemp))), 0, 50);
-            $sPrice = as_decimal($s['price'] ?? 0, 0.00, 999999.99);
-            if ($sPrice === null || $sCode === '' || $sLabel === '') {
-                fail(422, 'Invalid cup size option data.');
+            $rawTemp = $s['temp'] ?? 'Cold';
+            if (!is_string($rawTemp)) {
+                fail(422, 'Invalid cup size temperature.');
+            }
+            $sTemp = trim($rawTemp);
+            $rawCode = $s['code'] ?? ($sOz . 'oz' . (strtolower($sTemp) === 'hot' ? '_hot' : ''));
+            $rawLabel = $s['label'] ?? ($sOz . 'oz ' . $sTemp);
+            if (!is_string($rawCode) || !is_string($rawLabel)) {
+                fail(422, 'Cup size code and label must be text strings.');
+            }
+            $sCode = trim($rawCode);
+            $sLabel = trim($rawLabel);
+            if ($sCode === '' || strlen($sCode) > 30 || $sLabel === '' || strlen($sLabel) > 50) {
+                fail(422, 'Invalid cup size code (1-30 chars) or label (1-50 chars).');
+            }
+            $sPrice = as_decimal($s['price'] ?? null, 0.00, 999999.99);
+            if ($sPrice === null) {
+                fail(422, 'Invalid cup size price.');
             }
             $uniqKey = strtolower($sCode . '|' . $sLabel);
             if (isset($seen[$uniqKey])) {
@@ -379,60 +433,111 @@ function safe_delete_image(?string $url): void
 function parse_incoming_ingredients(array $data): array
 {
     $res = []; // item_id => deduction_amount (decimal string)
-    if (!empty($data['ingredients_json'])) {
+    if (array_key_exists('ingredients_json', $data) && $data['ingredients_json'] !== null && $data['ingredients_json'] !== '') {
         $raw = $data['ingredients_json'];
-        $decoded = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : []);
-        if (is_array($decoded)) {
-            foreach ($decoded as $it) {
-                $itemId = as_int($it['item_id'] ?? null, 1, 4294967295);
-                if ($itemId !== null) {
-                    $deduct = as_decimal($it['deduction_amount'] ?? 1, 0.00, 999999.99);
-                    $res[$itemId] = $deduct !== null ? $deduct : '1.00';
-                }
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+                fail(422, 'Invalid ingredients JSON payload.');
             }
+        } elseif (is_array($raw)) {
+            $decoded = $raw;
+        } else {
+            fail(422, 'Invalid ingredients format.');
         }
-    } elseif (isset($data['linked_inventory_ids']) && is_array($data['linked_inventory_ids'])) {
+
+        foreach ($decoded as $it) {
+            if (!is_array($it)) {
+                fail(422, 'Each ingredient entry must be a valid object.');
+            }
+            $itemId = as_int($it['item_id'] ?? null, 1, 2147483647);
+            if ($itemId === null) {
+                fail(422, 'Invalid ingredient item ID.');
+            }
+            if (isset($res[$itemId])) {
+                fail(422, "Duplicate ingredient supply ID #{$itemId} is not allowed.");
+            }
+            $deduct = as_decimal($it['deduction_amount'] ?? null, 0.01, 999999.99);
+            if ($deduct === null) {
+                fail(422, 'Ingredient deduction amount must be greater than 0 (up to 999,999.99).');
+            }
+            $res[$itemId] = $deduct;
+        }
+    } elseif (isset($data['linked_inventory_ids'])) {
+        if (!is_array($data['linked_inventory_ids'])) {
+            fail(422, 'Invalid linked_inventory_ids list.');
+        }
         foreach ($data['linked_inventory_ids'] as $id) {
-            $itemId = as_int($id, 1, 4294967295);
-            if ($itemId !== null) {
-                $res[$itemId] = '1.00';
+            $itemId = as_int($id, 1, 2147483647);
+            if ($itemId === null) {
+                fail(422, 'Invalid linked inventory ID.');
             }
+            if (isset($res[$itemId])) {
+                fail(422, 'Duplicate ingredient entries are not allowed.');
+            }
+            $res[$itemId] = '1.00';
         }
-    } elseif (!empty($data['linked_inventory_id'])) {
-        $itemId = as_int($data['linked_inventory_id'], 1, 4294967295);
-        if ($itemId !== null) {
-            $deduct = as_decimal($data['deduction_amount'] ?? 1, 0.00, 999999.99);
-            $res[$itemId] = $deduct !== null ? $deduct : '1.00';
+    } elseif (isset($data['linked_inventory_id']) && $data['linked_inventory_id'] !== '' && $data['linked_inventory_id'] !== null) {
+        $itemId = as_int($data['linked_inventory_id'], 1, 2147483647);
+        if ($itemId === null) {
+            fail(422, 'Invalid linked inventory ID.');
         }
+        $deduct = as_decimal($data['deduction_amount'] ?? 1, 0.01, 999999.99);
+        if ($deduct === null) {
+            fail(422, 'Ingredient deduction amount must be greater than 0.');
+        }
+        $res[$itemId] = $deduct;
     }
     return $res;
 }
 
-switch ($action) {
-    case 'add':
-        $name     = trim((string) ($data['name'] ?? ''));
-        $category = trim((string) ($data['category'] ?? 'Coffee'));
+function verify_product_ingredient_ids_exist(PDO $pdo, array $incomingIngs): void
+{
+    if (empty($incomingIngs)) {
+        return;
+    }
+    $ids = array_keys($incomingIngs);
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $st = $pdo->prepare("SELECT item_id FROM inventory WHERE item_id IN ($marks)");
+    $st->execute($ids);
+    $found = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    $missing = array_diff($ids, $found);
+    if (!empty($missing)) {
+        fail(422, 'Referenced raw supply ID #' . reset($missing) . ' does not exist in inventory.');
+    }
+}
+
+switch (true) {
+    case $action === 'add':
+        $rawName = cf_str($data['name'] ?? null);
+        $rawCat  = array_key_exists('category', $data) ? cf_str($data['category']) : 'Coffee';
+        $name    = $rawName !== null ? trim($rawName) : '';
+        $category = $rawCat !== null ? trim($rawCat) : '';
+        if ($name === '' || strlen($name) > 100) {
+            fail(422, 'Product name is required (1 to 100 characters).');
+        }
+        if ($category === '' || strlen($category) > 50) {
+            fail(422, 'Product category is required (1 to 50 characters).');
+        }
+
         $price    = as_decimal($data['price'] ?? null, 0.00, 999999.99);
         $stock    = as_decimal($data['stock_quantity'] ?? 0, 0.00, 999999.99);
+        if ($stock === null) {
+            fail(422, 'Invalid stock quantity.');
+        }
         $track    = 1; // Always tracked via raw inventory
 
-        $isFood     = (bool) preg_match('/croffle|coffle|pastry|sandwich|snack|meal|dessert|bakery/i', $category);
-        $isBeverage = !$isFood;
+        $isBeverage = is_beverage_category($category);
         $hasSizes   = isset($data['has_sizes']) ? (int) parse_bool_flag($data['has_sizes']) : ($isBeverage ? 1 : 0);
+        if (!$isBeverage && $hasSizes === 1) {
+            fail(422, 'Food, pastry, and snack categories must use fixed pricing rather than beverage cup sizes.');
+        }
         $isCoffee   = (strtolower($category) === 'coffee');
         $price12oz  = as_decimal($data['price_12oz'] ?? null, 0.00, 999999.99);
         $price16oz  = as_decimal($data['price_16oz'] ?? null, 0.00, 999999.99);
         $price22oz  = as_decimal($data['price_22oz'] ?? null, 0.00, 999999.99);
 
-        // Check if dynamic sizes_json is provided
-        $sizesJson = $data['sizes_json'] ?? null;
-        $incomingSizes = [];
-        if ($sizesJson) {
-            $decoded = json_decode($sizesJson, true);
-            if (is_array($decoded)) {
-                $incomingSizes = $decoded;
-            }
-        }
+        $incomingSizes = parse_incoming_sizes($data, $isCoffee, $isBeverage);
 
         if ($hasSizes && !empty($incomingSizes)) {
             $minPrice = null;
@@ -440,14 +545,8 @@ switch ($action) {
             $price16oz = null;
             $price22oz = null;
             foreach ($incomingSizes as $s) {
-                if (!is_array($s)) {
-                    fail(422, 'All cup size entries must be valid objects.');
-                }
-                $pVal = as_decimal($s['price'] ?? 0, 0.00, 999999.99);
-                if ($pVal === null) {
-                    fail(422, 'All cup size prices must be valid amounts of 0.00 or more.');
-                }
-                $ozVal = (int) ($s['oz'] ?? 0);
+                $pVal = as_decimal($s['price'] ?? null, 0.00, 999999.99);
+                $ozVal = as_int($s['oz'] ?? 0, 1, 128);
                 if ($minPrice === null || (float)$pVal < (float)$minPrice) {
                     $minPrice = $pVal;
                 }
@@ -470,14 +569,8 @@ switch ($action) {
             }
         }
 
-        if ($name === '' || strlen($name) > 100) {
-            fail(422, 'Product name is required (max 100 characters).');
-        }
-        if ($category === '' || strlen($category) > 50) {
-            $category = 'General';
-        }
         if ($price === null && !$hasSizes) {
-            fail(422, 'Price must be a valid amount of 0.00 or more.');
+            fail(422, 'Price must be a valid amount of 0.00 or more (up to 999,999.99).');
         }
         if ($hasSizes && empty($incomingSizes)) {
             if ($isCoffee && ($price12oz === null || $price16oz === null)) {
@@ -490,8 +583,9 @@ switch ($action) {
 
         // Handle ingredients and fallback link
         $incomingIngs  = parse_incoming_ingredients($data);
-        $primaryInvId  = !empty($incomingIngs) ? array_key_first($incomingIngs) : as_int($data['linked_inventory_id'] ?? null, 1, 4294967295);
-        $primaryDeduct = $primaryInvId !== null && isset($incomingIngs[$primaryInvId]) ? $incomingIngs[$primaryInvId] : as_decimal($data['deduction_amount'] ?? 0, 0.00, 999999.99);
+        verify_product_ingredient_ids_exist($pdo, $incomingIngs);
+        $primaryInvId  = !empty($incomingIngs) ? array_key_first($incomingIngs) : null;
+        $primaryDeduct = $primaryInvId !== null ? $incomingIngs[$primaryInvId] : '0.00';
 
         // Handle image upload
         $imageUrl = handle_image_upload($_FILES['image'] ?? null);
@@ -558,7 +652,7 @@ switch ($action) {
         ], 201);
         break;
 
-    case 'update':
+    case $action === 'update':
         $productId = as_int($data['product_id'] ?? null, 1, 4294967295);
         if ($productId === null) {
             fail(422, 'Invalid product ID.');
@@ -572,29 +666,35 @@ switch ($action) {
             fail(404, 'Product not found.');
         }
 
-        $name     = trim((string) ($data['name'] ?? $existing['name']));
-        $category = trim((string) ($data['category'] ?? $existing['category']));
+        $rawName = array_key_exists('name', $data) ? cf_str($data['name']) : (string)$existing['name'];
+        $rawCat  = array_key_exists('category', $data) ? cf_str($data['category']) : (string)$existing['category'];
+        $name    = $rawName !== null ? trim($rawName) : '';
+        $category = $rawCat !== null ? trim($rawCat) : '';
+        if ($name === '' || strlen($name) > 100) {
+            fail(422, 'Product name is required (1 to 100 characters).');
+        }
+        if ($category === '' || strlen($category) > 50) {
+            fail(422, 'Product category is required (1 to 50 characters).');
+        }
+
         $price    = as_decimal($data['price'] ?? $existing['price'], 0.00, 999999.99);
         $stock    = as_decimal($data['stock_quantity'] ?? $existing['stock_quantity'], 0.00, 999999.99);
+        if ($stock === null) {
+            fail(422, 'Invalid stock quantity.');
+        }
         $track    = 1;
 
-        $isFood     = (bool) preg_match('/croffle|coffle|pastry|sandwich|snack|meal|dessert|bakery/i', $category);
-        $isBeverage = !$isFood;
+        $isBeverage = is_beverage_category($category);
         $hasSizes   = isset($data['has_sizes']) ? (int) parse_bool_flag($data['has_sizes']) : (int) ($existing['has_sizes'] ?? ($isBeverage ? 1 : 0));
+        if (!$isBeverage && $hasSizes === 1) {
+            fail(422, 'Food, pastry, and snack categories must use fixed pricing rather than beverage cup sizes.');
+        }
         $isCoffee   = (strtolower($category) === 'coffee');
         $price12oz  = as_decimal($data['price_12oz'] ?? $existing['price_12oz'], 0.00, 999999.99);
         $price16oz  = as_decimal($data['price_16oz'] ?? $existing['price_16oz'], 0.00, 999999.99);
         $price22oz  = as_decimal($data['price_22oz'] ?? $existing['price_22oz'], 0.00, 999999.99);
 
-        // Check dynamic sizes_json
-        $sizesJson = $data['sizes_json'] ?? null;
-        $incomingSizes = [];
-        if ($sizesJson) {
-            $decoded = json_decode($sizesJson, true);
-            if (is_array($decoded)) {
-                $incomingSizes = $decoded;
-            }
-        }
+        $incomingSizes = parse_incoming_sizes($data, $isCoffee, $isBeverage);
 
         if ($hasSizes && !empty($incomingSizes)) {
             $minPrice = null;
@@ -602,14 +702,8 @@ switch ($action) {
             $price16oz = null;
             $price22oz = null;
             foreach ($incomingSizes as $s) {
-                if (!is_array($s)) {
-                    fail(422, 'All cup size entries must be valid objects.');
-                }
-                $pVal = as_decimal($s['price'] ?? 0, 0.00, 999999.99);
-                if ($pVal === null) {
-                    fail(422, 'All cup size prices must be valid amounts of 0.00 or more.');
-                }
-                $ozVal = (int) ($s['oz'] ?? 0);
+                $pVal = as_decimal($s['price'] ?? null, 0.00, 999999.99);
+                $ozVal = as_int($s['oz'] ?? 0, 1, 128);
                 if ($minPrice === null || (float)$pVal < (float)$minPrice) {
                     $minPrice = $pVal;
                 }
@@ -632,14 +726,8 @@ switch ($action) {
             }
         }
 
-        if ($name === '' || strlen($name) > 100) {
-            fail(422, 'Product name is required (max 100 characters).');
-        }
-        if ($category === '' || strlen($category) > 50) {
-            fail(422, 'Product category is required (max 50 characters).');
-        }
         if ($price === null && !$hasSizes) {
-            fail(422, 'Price must be a valid amount of 0.00 or more.');
+            fail(422, 'Price must be a valid amount of 0.00 or more (up to 999,999.99).');
         }
         if ($hasSizes && empty($incomingSizes)) {
             if ($isCoffee && ($price12oz === null || $price16oz === null)) {
@@ -651,9 +739,10 @@ switch ($action) {
         }
 
         // Handle ingredients update
-        $hasIngsParam = array_key_exists('ingredients_json', $data) || array_key_exists('linked_inventory_id', $data);
+        $hasIngsParam = array_key_exists('ingredients_json', $data) || array_key_exists('linked_inventory_id', $data) || array_key_exists('linked_inventory_ids', $data);
         if ($hasIngsParam) {
             $incomingIngs  = parse_incoming_ingredients($data);
+            verify_product_ingredient_ids_exist($pdo, $incomingIngs);
             $primaryInvId  = !empty($incomingIngs) ? array_key_first($incomingIngs) : null;
             $primaryDeduct = $primaryInvId !== null && isset($incomingIngs[$primaryInvId]) ? $incomingIngs[$primaryInvId] : '0.00';
         } else {
@@ -668,7 +757,7 @@ switch ($action) {
         if ($newUploaded !== null) {
             $imageToDeleteAfterCommit = $existing['image_url'];
             $imageUrl = $newUploaded;
-        } elseif (!empty($data['remove_image'])) {
+        } elseif (isset($data['remove_image']) && cf_bool($data['remove_image']) === true) {
             $imageToDeleteAfterCommit = $existing['image_url'];
             $imageUrl = null;
         }
@@ -745,7 +834,7 @@ switch ($action) {
         ]);
         break;
 
-    case 'delete':
+    case $action === 'delete':
         $productId = as_int($data['product_id'] ?? null, 1, 4294967295);
         if ($productId === null) {
             fail(422, 'Invalid product ID.');
@@ -798,15 +887,22 @@ switch ($action) {
         ]);
         break;
 
-    case 'update_stock':
+    case $action === 'update_stock':
         $productId = as_int($data['product_id'] ?? null, 1, 4294967295);
         $stock     = as_decimal($data['stock_quantity'] ?? null, 0.00, 999999.99);
         if ($productId === null || $stock === null) {
             fail(422, 'Invalid product ID or stock quantity.');
         }
 
-        $pdo->prepare('UPDATE menu_products SET stock_quantity = ? WHERE product_id = ?')
-            ->execute([$stock, $productId]);
+        $upd = $pdo->prepare('UPDATE menu_products SET stock_quantity = ? WHERE product_id = ?');
+        $upd->execute([$stock, $productId]);
+        if ($upd->rowCount() === 0) {
+            $chk = $pdo->prepare('SELECT 1 FROM menu_products WHERE product_id = ?');
+            $chk->execute([$productId]);
+            if (!$chk->fetchColumn()) {
+                fail(404, 'Product not found.');
+            }
+        }
 
         send_json([
             'success' => true,

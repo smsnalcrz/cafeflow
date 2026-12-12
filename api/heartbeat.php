@@ -23,11 +23,23 @@ if (!$user) {
 }
 
 $rawInput = file_get_contents('php://input');
-$data = json_decode($rawInput, true) ?: [];
+$data = [];
+if (is_string($rawInput) && trim($rawInput) !== '') {
+    $decoded = json_decode($rawInput, true);
+    if (!is_array($decoded)) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'error'   => 'Invalid JSON payload.'
+        ]);
+        exit;
+    }
+    $data = $decoded;
+}
 
 // Enforce CSRF token on session heartbeat mutations
 $token = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
-if (!validate_csrf_token($token)) {
+if (!is_string($token) || !validate_csrf_token($token)) {
     http_response_code(403);
     echo json_encode([
         'success' => false,

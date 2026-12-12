@@ -191,12 +191,28 @@
   setupNumericInput(forgotTotpCodeInput);
 
   // Recovery code auto-hyphenation and uppercase formatting
+  function formatRecoveryCode(raw) {
+    let v = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (v.length > 4) v = v.slice(0, 4) + '-' + v.slice(4, 8);
+    return v.slice(0, 9);
+  }
+  function isValidTotp(code) {
+    return /^\d{6}$/.test(String(code || '').trim());
+  }
+  function isValidRecoveryCode(code) {
+    const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return clean.length === 8;
+  }
+
   function setupRecoveryInput(inputEl) {
     if (!inputEl) return;
     inputEl.addEventListener('input', () => {
-      let v = inputEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (v.length > 4) v = v.slice(0, 4) + '-' + v.slice(4, 8);
-      inputEl.value = v.slice(0, 9);
+      inputEl.value = formatRecoveryCode(inputEl.value);
+    });
+    inputEl.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const pasted = (e.clipboardData || window.clipboardData).getData('text');
+      inputEl.value = formatRecoveryCode(pasted);
     });
   }
   setupRecoveryInput(recoveryCodeInput);
@@ -428,6 +444,7 @@
   if (loginForm) {
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (loginSubmitBtn && loginSubmitBtn.disabled) return;
       clearAlert();
 
       const identifier = loginIdentifier.value.trim();
@@ -435,6 +452,10 @@
 
       if (!identifier || !password) {
         showAlert('Please enter both username/email and password.');
+        return;
+      }
+      if (identifier.length > 100 || password.length > 256) {
+        showAlert('Credentials exceed maximum allowed length.');
         return;
       }
 
@@ -490,12 +511,13 @@
   if (twoFactorForm) {
     twoFactorForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (twoFactorSubmitBtn && twoFactorSubmitBtn.disabled) return;
       clearAlert();
 
       const payload = { action: 'verify_2fa', csrf_token: csrfToken };
       if (current2faMode === 'totp') {
         const code = totpCodeInput.value.trim();
-        if (!code || code.length !== 6) {
+        if (!isValidTotp(code)) {
           showAlert('Please enter a complete 6-digit authentication code.');
           totpCodeInput.focus();
           return;
@@ -503,7 +525,7 @@
         payload.code = code;
       } else {
         const recoveryCode = recoveryCodeInput.value.trim();
-        if (!recoveryCode || recoveryCode.length < 8) {
+        if (!isValidRecoveryCode(recoveryCode)) {
           showAlert('Please enter a valid 8-character recovery code.');
           recoveryCodeInput.focus();
           return;
@@ -548,11 +570,12 @@
   if (direct2faSubmitForm) {
     direct2faSubmitForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (direct2faSubmitBtn && direct2faSubmitBtn.disabled) return;
       clearAlert();
 
       const identifier = direct2faIdentifier.value.trim();
-      if (!identifier) {
-        showAlert('Please enter your username or email address.');
+      if (!identifier || identifier.length > 100) {
+        showAlert('Please enter a valid username or email address.');
         direct2faIdentifier.focus();
         return;
       }
@@ -565,7 +588,7 @@
       };
       if (direct2faMode === 'totp') {
         const code = directTotpCodeInput.value.trim();
-        if (!code || code.length !== 6) {
+        if (!isValidTotp(code)) {
           showAlert('Please enter a complete 6-digit authentication code.');
           directTotpCodeInput.focus();
           return;
@@ -573,7 +596,7 @@
         payload.code = code;
       } else {
         const recoveryCode = directRecoveryCodeInput.value.trim();
-        if (!recoveryCode || recoveryCode.length < 8) {
+        if (!isValidRecoveryCode(recoveryCode)) {
           showAlert('Please enter a valid 8-character recovery code.');
           directRecoveryCodeInput.focus();
           return;
@@ -618,11 +641,12 @@
   if (forgotInitForm) {
     forgotInitForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (forgotSubmitInitBtn && forgotSubmitInitBtn.disabled) return;
       clearAlert();
 
       const identifier = forgotIdentifierInput.value.trim();
-      if (!identifier) {
-        showAlert('Please enter your username or email address.');
+      if (!identifier || identifier.length > 100) {
+        showAlert('Please enter a valid username or email address.');
         forgotIdentifierInput.focus();
         return;
       }
@@ -662,12 +686,13 @@
   if (forgotVerifyForm) {
     forgotVerifyForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (forgotSubmit2faBtn && forgotSubmit2faBtn.disabled) return;
       clearAlert();
 
       const payload = { action: 'forgot_password_verify', csrf_token: csrfToken };
       if (forgot2faMode === 'totp') {
         const code = forgotTotpCodeInput.value.trim();
-        if (!code || code.length !== 6) {
+        if (!isValidTotp(code)) {
           showAlert('Please enter a 6-digit authentication code.');
           forgotTotpCodeInput.focus();
           return;
@@ -675,7 +700,7 @@
         payload.code = code;
       } else {
         const recoveryCode = forgotRecoveryCodeInput.value.trim();
-        if (!recoveryCode || recoveryCode.length < 8) {
+        if (!isValidRecoveryCode(recoveryCode)) {
           showAlert('Please enter a valid 8-character recovery code.');
           forgotRecoveryCodeInput.focus();
           return;
@@ -717,13 +742,14 @@
   if (forgotResetPasswordForm) {
     forgotResetPasswordForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (forgotSubmitNewPassBtn && forgotSubmitNewPassBtn.disabled) return;
       clearAlert();
 
       const newPass = resetNewPassword.value;
       const confirmPass = resetConfirmPassword.value;
 
-      if (!newPass || newPass.length < 6) {
-        showAlert('New password must be at least 6 characters long.');
+      if (!newPass || newPass.length < 6 || newPass.length > 72) {
+        showAlert('New password must be 6 to 72 characters long.');
         resetNewPassword.focus();
         return;
       }
@@ -821,10 +847,11 @@
   if (reenrollConfirmForm) {
     reenrollConfirmForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (reenrollConfirmBtn && reenrollConfirmBtn.disabled) return;
       clearAlert();
 
       const code = reenrollCodeInput.value.trim();
-      if (!code || code.length !== 6) {
+      if (!isValidTotp(code)) {
         showAlert('Please enter the 6-digit code shown in Google Authenticator.');
         reenrollCodeInput.focus();
         return;

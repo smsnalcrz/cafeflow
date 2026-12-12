@@ -37,14 +37,20 @@ $tz = new DateTimeZone('Asia/Manila');
 
 
 
+foreach (['transaction_id', 'date', 'start', 'end', 'month', 'year', 'range', 'search', 'q', 'limit'] as $qp) {
+    if (isset($_GET[$qp]) && !is_string($_GET[$qp])) {
+        fail(400, "Invalid {$qp} parameter.");
+    }
+}
+
 $tsCol = db_qi($pdo, 'timestamp');
 
 // 1. Single Transaction E-Receipt
-
-$txId = as_int($_GET['transaction_id'] ?? null, 1, 4294967295);
-
-if ($txId !== null) {
-
+if (array_key_exists('transaction_id', $_GET) && trim($_GET['transaction_id']) !== '') {
+    $txId = as_int(trim($_GET['transaction_id']), 1, 2147483647);
+    if ($txId === null) {
+        fail(422, 'Invalid transaction_id parameter.');
+    }
     $st = $pdo->prepare(
 
         "SELECT transaction_id, cashier_user_id, total_amount, amount_paid, change_due,
@@ -213,14 +219,29 @@ if ($txId !== null) {
 
 // 2. Daily / Period / Filtered Transactions List
 
-$dateParam  = $_GET['date']  ?? null;
-$startParam = $_GET['start'] ?? null;
-$endParam   = $_GET['end']   ?? null;
-$monthParam = $_GET['month'] ?? null;
-$yearParam  = $_GET['year']  ?? null;
-$rangeParam = $_GET['range'] ?? null;
+$dateParam  = isset($_GET['date'])  ? trim($_GET['date'])  : null;
+$startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
+$endParam   = isset($_GET['end'])   ? trim($_GET['end'])   : null;
+$monthParam = isset($_GET['month']) ? trim($_GET['month']) : null;
+$yearParam  = isset($_GET['year'])  ? trim($_GET['year'])  : null;
+$rangeParam = isset($_GET['range']) && trim($_GET['range']) !== '' ? strtolower(trim($_GET['range'])) : null;
 $allParam   = !empty($_GET['all']);
-$limitParam = as_int($_GET['limit'] ?? null, 1, 10000);
+$limitParam = null;
+if (isset($_GET['limit']) && trim($_GET['limit']) !== '') {
+    $limitParam = as_int(trim($_GET['limit']), 1, 10000);
+    if ($limitParam === null) {
+        fail(422, 'Invalid limit parameter (must be 1 to 10000).');
+    }
+}
+if ($rangeParam !== null && !in_array($rangeParam, ['today', 'week', '7days', 'month', 'year', 'date', 'custom'], true)) {
+    fail(422, 'Unsupported range parameter.');
+}
+if (($endParam !== null && $endParam !== '') && ($startParam === null || $startParam === '')) {
+    fail(400, 'Start date is required when end date is specified.');
+}
+if (($startParam !== null && $startParam !== '') && ($endParam === null || $endParam === '') && !in_array($rangeParam, ['7days', 'week'], true)) {
+    fail(400, 'End date is required when start date is specified.');
+}
 
 // Unified ledger: include all recorded transactions seamlessly
 $includeMock = true;
@@ -331,13 +352,22 @@ if ($allParam) {
 // Optional search filter by receipt #, payment method, status, reference #, or item name
 $searchParam = trim($_GET['search'] ?? ($_GET['q'] ?? ''));
 if ($searchParam !== '') {
+    if (cf_str_len($searchParam) > 100) {
+        fail(422, 'Search query cannot exceed 100 characters.');
+    }
     $cleanId = ltrim($searchParam, '#');
-    $like = '%' . $searchParam . '%';
+    $escaped = cf_escape_like($searchParam);
+    $like = '%' . $escaped . '%';
     $ilike = db_ilike($pdo);
     if (ctype_digit($cleanId)) {
-        $where .= " AND (transaction_id = :s_id OR reference_number {$ilike} :s_ref)";
-        $params[':s_id'] = (int) $cleanId;
-        $params[':s_ref'] = $like;
+        if (strlen($cleanId) <= 10 && (int) $cleanId >= 1 && (int) $cleanId <= 2147483647) {
+            $where .= " AND (transaction_id = :s_id OR reference_number {$ilike} :s_ref)";
+            $params[':s_id'] = (int) $cleanId;
+            $params[':s_ref'] = $like;
+        } else {
+            $where .= " AND reference_number {$ilike} :s_ref";
+            $params[':s_ref'] = $like;
+        }
     } else {
         $where .= " AND (payment_method {$ilike} :s_pay
                      OR status {$ilike} :s_stat

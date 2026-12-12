@@ -6,7 +6,7 @@
       <div class="panel-head cashier-head">
         <h2>Menu</h2>
         <div class="menu-search-wrap">
-          <input type="search" id="productSearch" class="search-input" placeholder="Search beverages, pastries, meals, or category..." autocomplete="off">
+          <input type="search" id="productSearch" class="search-input" placeholder="Search beverages, pastries, meals, or category..." maxlength="100" autocomplete="off">
           <button type="button" class="search-clear" id="searchClearBtn" hidden title="Clear search">✕</button>
         </div>
         <button type="button" class="btn small primary" id="openAddProductBtn">+ Add Product</button>
@@ -52,10 +52,10 @@
               <option value="custom_percent">Custom Promo Discount (%)</option>
             </select>
             <div id="seniorIdWrap" style="margin-top: 6px;" hidden>
-              <input type="text" id="cartSeniorIdNo" class="auth-input" placeholder="OSCA / PWD ID or Booklet #" style="padding: 6px 10px; font-size: 12px; height: 32px; width: 100%;">
+              <input type="text" id="cartSeniorIdNo" class="auth-input" placeholder="OSCA / PWD ID or Booklet # (min 3 chars)" minlength="3" maxlength="100" style="padding: 6px 10px; font-size: 12px; height: 32px; width: 100%;">
             </div>
             <div id="customPercentWrap" style="margin-top: 6px;" hidden>
-              <input type="number" id="cartDiscountRate" class="auth-input" placeholder="Discount % (1 to 50)" min="1" max="50" style="padding: 6px 10px; font-size: 12px; height: 32px; width: 100%;">
+              <input type="number" id="cartDiscountRate" class="auth-input" placeholder="Discount % (1 to 50)" min="1" max="50" step="0.01" inputmode="decimal" value="10" style="padding: 6px 10px; font-size: 12px; height: 32px; width: 100%;">
             </div>
           </div>
           <div class="discount-breakdown-wrap" id="cartDiscountSummary" style="font-size: 12px; color: var(--muted); margin-bottom: 6px;" hidden>

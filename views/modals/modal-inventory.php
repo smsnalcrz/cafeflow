@@ -4,7 +4,7 @@
       <div class="modal-head">
         <h2>Raw Supplies Inventory</h2>
         <div class="modal-search-wrap">
-          <input type="search" id="inventorySearch" class="search-input" placeholder="Search supplies by name, unit (g, ml, pcs), or status (low, ok)..." autocomplete="off">
+          <input type="search" id="inventorySearch" class="search-input" maxlength="100" placeholder="Search supplies by name, unit (g, ml, pcs), or status (low, ok)..." autocomplete="off">
           <button type="button" class="search-clear" id="inventorySearchClearBtn" hidden title="Clear search">✕</button>
         </div>
         <div class="modal-actions">
@@ -42,11 +42,17 @@
             <option value="ml">ml (milliliters)</option>
             <option value="L">L (liters)</option>
             <option value="pcs">pcs (pieces)</option>
+            <option value="shots">shots</option>
             <option value="sack">sack</option>
+            <option value="packs">packs</option>
+            <option value="bottles">bottles</option>
+            <option value="cans">cans</option>
+            <option value="cups">cups</option>
+            <option value="boxes">boxes</option>
           </select>
         </label>
-        <label data-f="stock"><span id="fStockLabel">Stock</span> <input id="fStock" inputmode="decimal" placeholder="0"></label>
-        <label data-f="threshold">Restock alert at <input id="fThreshold" inputmode="decimal" placeholder="0"></label>
+        <label data-f="stock"><span id="fStockLabel">Stock</span> <input type="number" id="fStock" min="0" max="9999999" step="0.01" inputmode="decimal" placeholder="0" required></label>
+        <label data-f="threshold">Restock alert at <input type="number" id="fThreshold" min="0" max="9999999" step="0.01" inputmode="decimal" placeholder="0" required></label>
         <p class="form-error" id="sheetError" hidden></p>
         <div class="sheet-actions">
           <button type="button" class="btn ghost" id="sheetCancel">Cancel</button>

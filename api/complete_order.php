@@ -40,7 +40,7 @@ try {
         fail(404, 'Order not found.');
     }
     if ($tx['status'] !== 'Pending') {
-        fail(409, 'That order was already completed.');
+        fail(409, "Order #{$transactionId} cannot be completed because its status is already '{$tx['status']}'.");
     }
 
     $stockAlreadyDeducted = ((int) ($tx['stock_deducted'] ?? 0)) === 1;

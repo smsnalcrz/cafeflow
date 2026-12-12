@@ -108,54 +108,80 @@ $data = $isForm ? $_POST : read_json();
 
 // Validate CSRF token for state changes
 $csrfToken = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
-if (!validate_csrf_token($csrfToken)) {
+if (!is_string($csrfToken) || !validate_csrf_token($csrfToken)) {
     fail(403, 'CSRF security token invalid or missing. Please refresh and try again.');
 }
 
-$action = trim($data['action'] ?? '');
+$actionRaw = cf_str($data['action'] ?? null);
+$action = $actionRaw !== null ? trim($actionRaw) : '';
+if ($action === '') {
+    fail(422, 'Account management action is required.');
+}
 
 // -----------------------------------------------------------------------------
 // 1. Action: Create Account
 // -----------------------------------------------------------------------------
 if ($action === 'create') {
-    $fullName = trim($data['full_name'] ?? '');
-    $username = trim($data['username'] ?? '');
-    $email    = trim($data['email'] ?? '');
-    $role     = strtolower(trim($data['role'] ?? 'barista'));
-    $status   = strtolower(trim($data['status'] ?? 'active'));
-    $password = (string) ($data['password'] ?? '');
+    $fullNameRaw = cf_str($data['full_name'] ?? null);
+    $usernameRaw = cf_str($data['username'] ?? null);
+    $emailRaw    = array_key_exists('email', $data) && $data['email'] !== null ? cf_str($data['email']) : '';
+    $roleRaw     = array_key_exists('role', $data) ? cf_str($data['role']) : 'barista';
+    $statusRaw   = array_key_exists('status', $data) ? cf_str($data['status']) : 'active';
+    $passwordRaw = $data['password'] ?? null;
 
-    if ($fullName === '' || strlen($fullName) < 2 || strlen($fullName) > 100) {
+    if ($fullNameRaw === null) {
+        fail(422, 'Full Name must be a string.');
+    }
+    $fullName = trim($fullNameRaw);
+    $fullNameLen = mb_strlen($fullName, 'UTF-8');
+    if ($fullNameLen < 2 || $fullNameLen > 100) {
         fail(422, 'Full Name is required (2-100 characters).');
     }
-    if (!preg_match('/^[a-zA-Z0-9_.-]{3,50}$/', $username)) {
-        fail(422, 'Username must be 3-50 alphanumeric characters.');
+    if ($usernameRaw === null || !preg_match('/^[a-zA-Z0-9_.-]{3,50}$/', trim($usernameRaw))) {
+        fail(422, 'Username must be 3-50 characters (letters, digits, underscore, dot, hyphen).');
+    }
+    $username = trim($usernameRaw);
+
+    if ($emailRaw === null) {
+        fail(422, 'Invalid email value.');
+    }
+    $email = trim($emailRaw);
+    if (mb_strlen($email, 'UTF-8') > 100) {
+        fail(422, 'Email address cannot exceed 100 characters.');
     }
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         fail(422, 'Invalid email address format.');
     }
-    if (!in_array($role, ['barista', 'manager'], true)) {
+
+    if ($roleRaw === null || !in_array($role = strtolower(trim($roleRaw)), ['barista', 'manager'], true)) {
         fail(422, 'Invalid role. Choose Barista or Manager.');
     }
-    if (!in_array($status, ['active', 'inactive', 'pending'], true)) {
-        $status = 'active';
+    if ($statusRaw === null || !in_array($status = strtolower(trim($statusRaw)), ['active', 'inactive', 'pending'], true)) {
+        fail(422, 'Invalid account status. Choose Active, Inactive, or Pending.');
     }
-    if (strlen($password) < 6) {
+    if (!is_string($passwordRaw) || strlen($passwordRaw) < 6) {
         fail(422, 'Password must be at least 6 characters long.');
     }
+    if (strlen($passwordRaw) > 72) {
+        fail(422, 'Password cannot exceed 72 characters.');
+    }
+    $password = $passwordRaw;
+    if (array_key_exists('confirm_password', $data) && (!is_string($data['confirm_password']) || $data['confirm_password'] !== $password)) {
+        fail(422, 'Passwords do not match.');
+    }
 
-    // Check duplicate username
-    $chkUser = $pdo->prepare('SELECT COUNT(*) FROM users WHERE username = ?');
+    // Check duplicate username (case-insensitive)
+    $chkUser = $pdo->prepare('SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?)');
     $chkUser->execute([$username]);
-    if ($chkUser->fetchColumn() > 0) {
+    if ((int) $chkUser->fetchColumn() > 0) {
         fail(422, 'Username is already in use.');
     }
 
-    // Check duplicate email
+    // Check duplicate email (case-insensitive)
     if ($email !== '') {
-        $chkEmail = $pdo->prepare('SELECT COUNT(*) FROM users WHERE email = ?');
+        $chkEmail = $pdo->prepare('SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)');
         $chkEmail->execute([$email]);
-        if ($chkEmail->fetchColumn() > 0) {
+        if ((int) $chkEmail->fetchColumn() > 0) {
             fail(422, 'Email address is already registered to another account.');
         }
     }
@@ -188,7 +214,7 @@ if ($action === 'create') {
 // 2. Action: Update Account Information
 // -----------------------------------------------------------------------------
 if ($action === 'update') {
-    $targetId = as_int($data['user_id'] ?? null, 1, 4294967295);
+    $targetId = as_int($data['user_id'] ?? null, 1, 2147483647);
     if ($targetId === null) {
         fail(422, 'Invalid user ID.');
     }
@@ -200,21 +226,35 @@ if ($action === 'update') {
         fail(404, 'User account not found.');
     }
 
-    $fullName = trim($data['full_name'] ?? $target['full_name']);
-    $email    = trim($data['email'] ?? ($target['email'] ?? ''));
-    $newRole  = strtolower(trim($data['role'] ?? $target['role']));
-    $newStatus= strtolower(trim($data['status'] ?? $target['status']));
+    $fullNameRaw = array_key_exists('full_name', $data) ? cf_str($data['full_name']) : $target['full_name'];
+    $emailRaw    = array_key_exists('email', $data)
+        ? ($data['email'] === null ? '' : cf_str($data['email']))
+        : ($target['email'] ?? '');
+    $roleRaw     = array_key_exists('role', $data) ? cf_str($data['role']) : $target['role'];
+    $statusRaw   = array_key_exists('status', $data) ? cf_str($data['status']) : $target['status'];
 
-    if ($fullName === '' || strlen($fullName) < 2 || strlen($fullName) > 100) {
+    if ($fullNameRaw === null) {
+        fail(422, 'Full Name must be a string.');
+    }
+    $fullName = trim($fullNameRaw);
+    $fullNameLen = mb_strlen($fullName, 'UTF-8');
+    if ($fullNameLen < 2 || $fullNameLen > 100) {
         fail(422, 'Full Name is required (2-100 characters).');
+    }
+    if ($emailRaw === null) {
+        fail(422, 'Invalid email value.');
+    }
+    $email = trim($emailRaw);
+    if (mb_strlen($email, 'UTF-8') > 100) {
+        fail(422, 'Email address cannot exceed 100 characters.');
     }
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         fail(422, 'Invalid email address format.');
     }
-    if (!in_array($newRole, ['barista', 'manager'], true)) {
+    if ($roleRaw === null || !in_array($newRole = strtolower(trim($roleRaw)), ['barista', 'manager'], true)) {
         fail(422, 'Invalid role. Choose Barista or Manager.');
     }
-    if (!in_array($newStatus, ['active', 'inactive', 'pending'], true)) {
+    if ($statusRaw === null || !in_array($newStatus = strtolower(trim($statusRaw)), ['active', 'inactive', 'pending'], true)) {
         fail(422, 'Invalid account status.');
     }
 
@@ -232,9 +272,19 @@ if ($action === 'update') {
     }
 
     // Validate password & email before transaction
-    $newPassword = (string) ($data['password'] ?? '');
+    $newPasswordRaw = $data['password'] ?? '';
+    if ($newPasswordRaw !== null && !is_string($newPasswordRaw)) {
+        fail(422, 'Password must be a string.');
+    }
+    $newPassword = (string) ($newPasswordRaw ?? '');
     if ($newPassword !== '' && strlen($newPassword) < 6) {
         fail(422, 'Password must be at least 6 characters long.');
+    }
+    if (strlen($newPassword) > 72) {
+        fail(422, 'Password cannot exceed 72 characters.');
+    }
+    if ($newPassword !== '' && array_key_exists('confirm_password', $data) && (!is_string($data['confirm_password']) || $data['confirm_password'] !== $newPassword)) {
+        fail(422, 'Passwords do not match.');
     }
 
     $pdo->beginTransaction();
@@ -247,18 +297,18 @@ if ($action === 'update') {
             fail(404, 'User account not found.');
         }
 
-        if ($lockedTarget['role'] === 'manager' && ($newRole !== 'manager' || $newStatus !== 'active')) {
+        if ($lockedTarget['role'] === 'manager' && $lockedTarget['status'] === 'active' && ($newRole !== 'manager' || $newStatus !== 'active')) {
             $activeMgrRows = $pdo->query("SELECT user_id FROM users WHERE role = 'manager' AND status = 'active' FOR UPDATE")->fetchAll();
             if (count($activeMgrRows) <= 1) {
                 fail(422, 'Security Rule: Cannot deactivate or change the role of the last active Manager account.');
             }
         }
 
-        // Check duplicate email on other users
+        // Check duplicate email on other users (case-insensitive)
         if ($email !== '') {
-            $chkEmail = $pdo->prepare('SELECT COUNT(*) FROM users WHERE email = ? AND user_id != ?');
+            $chkEmail = $pdo->prepare('SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?) AND user_id != ?');
             $chkEmail->execute([$email, $targetId]);
-            if ($chkEmail->fetchColumn() > 0) {
+            if ((int) $chkEmail->fetchColumn() > 0) {
                 fail(422, 'Email address is already in use by another account.');
             }
         }
@@ -316,8 +366,9 @@ if ($action === 'update') {
 // 3. Action: Toggle Status (Activate / Deactivate / Approve)
 // -----------------------------------------------------------------------------
 if ($action === 'toggle_status') {
-    $targetId = as_int($data['user_id'] ?? null, 1, 4294967295);
-    $newStatus = strtolower(trim($data['status'] ?? ''));
+    $targetId = as_int($data['user_id'] ?? null, 1, 2147483647);
+    $statusRaw = cf_str($data['status'] ?? null);
+    $newStatus = $statusRaw !== null ? strtolower(trim($statusRaw)) : '';
 
     if ($targetId === null) {
         fail(422, 'Invalid user ID.');
@@ -346,7 +397,7 @@ if ($action === 'toggle_status') {
         if (!$locked) {
             fail(404, 'User account not found.');
         }
-        if ($locked['role'] === 'manager' && $newStatus !== 'active') {
+        if ($locked['role'] === 'manager' && $locked['status'] === 'active' && $newStatus !== 'active') {
             $activeMgrRows = $pdo->query("SELECT user_id FROM users WHERE role = 'manager' AND status = 'active' FOR UPDATE")->fetchAll();
             if (count($activeMgrRows) <= 1) {
                 fail(422, 'Security Rule: Cannot deactivate the last active Manager account.');
@@ -392,19 +443,23 @@ if ($action === 'toggle_status') {
 // 4. Action: Reset Password
 // -----------------------------------------------------------------------------
 if ($action === 'reset_password') {
-    $targetId = as_int($data['user_id'] ?? null, 1, 4294967295);
-    $newPassword = (string) ($data['new_password'] ?? '');
-    $confirmPassword = (string) ($data['confirm_password'] ?? '');
+    $targetId = as_int($data['user_id'] ?? null, 1, 2147483647);
+    $newPasswordRaw = $data['new_password'] ?? null;
+    $confirmPasswordRaw = $data['confirm_password'] ?? null;
 
     if ($targetId === null) {
         fail(422, 'Invalid user ID.');
     }
-    if (strlen($newPassword) < 6) {
+    if (!is_string($newPasswordRaw) || strlen($newPasswordRaw) < 6) {
         fail(422, 'New password must be at least 6 characters long.');
     }
-    if ($newPassword !== $confirmPassword) {
+    if (strlen($newPasswordRaw) > 72) {
+        fail(422, 'New password cannot exceed 72 characters.');
+    }
+    if (!is_string($confirmPasswordRaw) || $newPasswordRaw !== $confirmPasswordRaw) {
         fail(422, 'Passwords do not match.');
     }
+    $newPassword = $newPasswordRaw;
 
     $stmt = $pdo->prepare('SELECT user_id, username FROM users WHERE user_id = ?');
     $stmt->execute([$targetId]);
@@ -447,7 +502,7 @@ if ($action === 'reset_password') {
 // 5. Action: Delete Account (Manager Authorization Required)
 // -----------------------------------------------------------------------------
 if ($action === 'delete') {
-    $targetId = as_int($data['user_id'] ?? null, 1, 4294967295);
+    $targetId = as_int($data['user_id'] ?? null, 1, 2147483647);
     if ($targetId === null) {
         fail(422, 'Invalid user ID.');
     }
@@ -466,13 +521,13 @@ if ($action === 'delete') {
 
     $pdo->beginTransaction();
     try {
-        $lockStmt = $pdo->prepare('SELECT user_id, role FROM users WHERE user_id = ? FOR UPDATE');
+        $lockStmt = $pdo->prepare('SELECT user_id, role, status FROM users WHERE user_id = ? FOR UPDATE');
         $lockStmt->execute([$targetId]);
         $locked = $lockStmt->fetch();
         if (!$locked) {
             fail(404, 'User account not found.');
         }
-        if ($locked['role'] === 'manager') {
+        if ($locked['role'] === 'manager' && $locked['status'] === 'active') {
             $activeMgrRows = $pdo->query("SELECT user_id FROM users WHERE role = 'manager' AND status = 'active' FOR UPDATE")->fetchAll();
             if (count($activeMgrRows) <= 1) {
                 fail(422, 'Security Rule: Cannot delete the last active Manager account.');
@@ -513,15 +568,16 @@ if ($action === 'delete') {
 // 6. Action: Reset 2FA (Manager Authorization & Password Re-auth Required)
 // -----------------------------------------------------------------------------
 if ($action === 'reset_2fa') {
-    $targetId = as_int($data['user_id'] ?? null, 1, 4294967295);
+    $targetId = as_int($data['user_id'] ?? null, 1, 2147483647);
     if ($targetId === null) {
         fail(422, 'Invalid user ID.');
     }
 
-    $managerPassword = (string) ($data['manager_password'] ?? $data['password'] ?? '');
-    if ($managerPassword === '') {
+    $managerPasswordRaw = $data['manager_password'] ?? ($data['password'] ?? null);
+    if (!is_string($managerPasswordRaw) || $managerPasswordRaw === '' || strlen($managerPasswordRaw) > 256) {
         fail(422, 'Manager password confirmation is required to reset employee Two-Factor Authentication.');
     }
+    $managerPassword = $managerPasswordRaw;
 
     $clientIp = get_client_ip();
     $mgrStmt = $pdo->prepare('SELECT username, password_hash FROM users WHERE user_id = ? LIMIT 1');

@@ -47,9 +47,12 @@ if (!is_string($csrfToken) || !validate_csrf_token($csrfToken)) {
 
 $views = ['dashboard', 'pos', 'products', 'inventory', 'report', 'accounts', 'predictive', 'waste', 'security_2fa', 'audit'];
 $fields = $data['metadata'] ?? null;
-$from = $fields['from_view'] ?? null;
-$to = $fields['to_view'] ?? null;
-$duration = filter_var($fields['duration_prev_ms'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+if (!is_array($fields)) {
+    send_json(['success' => false, 'error' => 'Invalid navigation metadata.'], 422);
+}
+$from = is_string($fields['from_view'] ?? null) ? $fields['from_view'] : null;
+$to = is_string($fields['to_view'] ?? null) ? $fields['to_view'] : null;
+$duration = filter_var($fields['duration_prev_ms'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 86400000]]);
 if (!in_array($from, $views, true) || !in_array($to, $views, true) || $duration === false) {
     send_json(['success' => false, 'error' => 'Invalid view transition or dwell time.'], 422);
 }

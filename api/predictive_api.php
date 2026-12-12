@@ -30,9 +30,38 @@ release_session_lock();
 $perfStart = microtime(true);
 $pdo = db();
 
-$mode = strtolower(trim($_GET['mode'] ?? 'daily'));
-if (!in_array($mode, ['daily', '7days', 'month', 'year'], true)) {
+foreach (['mode', 'date', 'start_date', 'month', 'year', 'as_of', 'cutoff_date'] as $qp) {
+    if (isset($_GET[$qp]) && !is_string($_GET[$qp])) {
+        fail(400, "Invalid {$qp} parameter.");
+    }
+}
+
+$rawMode = isset($_GET['mode']) ? strtolower(trim($_GET['mode'])) : '';
+if ($rawMode === '') {
     $mode = 'daily';
+} elseif (!in_array($rawMode, ['daily', '7days', 'month', 'year'], true)) {
+    fail(422, 'Unsupported forecast mode. Supported modes are daily, 7days, month, and year.');
+} else {
+    $mode = $rawMode;
+}
+
+if (isset($_GET['cutoff_date']) && trim($_GET['cutoff_date']) !== '' && cf_valid_iso_date($_GET['cutoff_date'], 2020, 2035) === null) {
+    fail(422, 'Invalid cutoff_date parameter. Use YYYY-MM-DD (2020 to 2035).');
+}
+if (isset($_GET['as_of']) && trim($_GET['as_of']) !== '' && cf_valid_iso_date($_GET['as_of'], 2020, 2035) === null) {
+    fail(422, 'Invalid as_of parameter. Use YYYY-MM-DD (2020 to 2035).');
+}
+if (isset($_GET['date']) && trim($_GET['date']) !== '' && cf_valid_iso_date($_GET['date'], 2020, 2035) === null) {
+    fail(422, 'Invalid date parameter. Use YYYY-MM-DD (2020 to 2035).');
+}
+if (isset($_GET['start_date']) && trim($_GET['start_date']) !== '' && cf_valid_iso_date($_GET['start_date'], 2020, 2035) === null) {
+    fail(422, 'Invalid start_date parameter. Use YYYY-MM-DD (2020 to 2035).');
+}
+if (isset($_GET['month']) && trim($_GET['month']) !== '' && cf_valid_iso_month($_GET['month'], 2020, 2035) === null) {
+    fail(422, 'Invalid month parameter. Use YYYY-MM (2020 to 2035).');
+}
+if (isset($_GET['year']) && trim($_GET['year']) !== '' && as_int(trim($_GET['year']), 2020, 2035) === null) {
+    fail(422, 'Invalid year parameter. Must be a 4-digit year between 2020 and 2035.');
 }
 
 try {

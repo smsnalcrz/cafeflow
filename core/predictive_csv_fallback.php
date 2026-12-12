@@ -13,12 +13,21 @@ require_once __DIR__ . '/predictive_engine.php';
 $currentUser = require_role('manager');
 $pdo = isset($pdo) && ($pdo instanceof PDO) ? $pdo : db();
 
-$mode = strtolower(trim((string) ($_GET['mode'] ?? '')));
-if (!in_array($mode, ['daily', '7days', 'month', 'year'], true)) {
-    if (!empty($_GET['date'])) {
+$rawMode = isset($_GET['mode']) && is_string($_GET['mode']) ? strtolower(trim($_GET['mode'])) : '';
+if ($rawMode !== '' && !in_array($rawMode, ['daily', '7days', 'month', 'year'], true)) {
+    fail(422, 'Unsupported predictive mode.');
+}
+$mode = $rawMode;
+if ($mode === '') {
+    if (!empty($_GET['date']) && is_string($_GET['date']) && cf_valid_iso_date($_GET['date']) !== null) {
         $mode = 'daily';
-    } elseif (!empty($_GET['start']) && !empty($_GET['end'])) {
-        $diffDays = (int) (new DateTimeImmutable($_GET['start']))->diff(new DateTimeImmutable($_GET['end']))->format('%a') + 1;
+    } elseif (!empty($_GET['start']) && !empty($_GET['end']) && is_string($_GET['start']) && is_string($_GET['end'])) {
+        $sValid = cf_valid_iso_date($_GET['start']);
+        $eValid = cf_valid_iso_date($_GET['end']);
+        if ($sValid === null || $eValid === null || $sValid > $eValid) {
+            fail(422, 'Invalid start/end date range.');
+        }
+        $diffDays = (int) (new DateTimeImmutable($sValid))->diff(new DateTimeImmutable($eValid))->format('%a') + 1;
         if ($diffDays <= 7) {
             $mode = '7days';
         } elseif ($diffDays <= 31) {
@@ -35,11 +44,26 @@ $params = $_GET;
 if ($mode === '7days' && empty($params['start_date']) && !empty($params['start'])) {
     $params['start_date'] = $params['start'];
 }
-if ($mode === 'month' && empty($params['month']) && !empty($params['start'])) {
+if ($mode === 'month' && empty($params['month']) && !empty($params['start']) && is_string($params['start'])) {
     $params['month'] = substr((string) $params['start'], 0, 7);
 }
-if ($mode === 'year' && empty($params['year']) && !empty($params['start'])) {
+if ($mode === 'year' && empty($params['year']) && !empty($params['start']) && is_string($params['start'])) {
     $params['year'] = (int) substr((string) $params['start'], 0, 4);
+}
+if (isset($params['date']) && trim((string) $params['date']) !== '' && cf_valid_iso_date($params['date']) === null) {
+    fail(422, 'Invalid date parameter.');
+}
+if (isset($params['start_date']) && trim((string) $params['start_date']) !== '' && cf_valid_iso_date($params['start_date']) === null) {
+    fail(422, 'Invalid start_date parameter.');
+}
+if (isset($params['month']) && trim((string) $params['month']) !== '' && cf_valid_iso_month($params['month']) === null) {
+    fail(422, 'Invalid month parameter.');
+}
+if (isset($params['year']) && trim((string) $params['year']) !== '' && as_int((string) $params['year'], 2000, 2100) === null) {
+    fail(422, 'Invalid year parameter.');
+}
+if (isset($params['cutoff_date']) && trim((string) $params['cutoff_date']) !== '' && cf_valid_iso_date($params['cutoff_date']) === null) {
+    fail(422, 'Invalid cutoff_date parameter.');
 }
 
 $report = predictive_generate_report($pdo, $mode, $params);

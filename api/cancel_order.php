@@ -31,8 +31,9 @@ if ($transactionId === null) {
     fail(422, 'Invalid transaction ID.');
 }
 
-$reason = trim((string)($body['reason'] ?? ''));
-if ($reason === '' || strlen($reason) < 3 || strlen($reason) > 255) {
+$rawReason = cf_str($body['reason'] ?? null);
+$reason = $rawReason !== null ? trim($rawReason) : '';
+if ($reason === '' || cf_str_len($reason) < 3 || strlen($reason) > 255) {
     fail(422, 'Please provide a valid cancellation or void reason (3 to 255 characters).');
 }
 
@@ -107,16 +108,16 @@ try {
         // Pending order: check if cancellation was due to kitchen spillage/waste or clean cancellation
         $newStatus = 'Cancelled';
 
+        $hasWasteParam = array_key_exists('is_waste', $body) || array_key_exists('waste_incurred', $body);
         $isWasteParam = $body['is_waste'] ?? ($body['waste_incurred'] ?? null);
         $wasteKeywords = ['spill', 'spillage', 'waste', 'dropped', 'ruined', 'burned', 'burnt', 'spoiled', 'curdled', 'tapon'];
         $wasteIncurred = false;
-        if ($isWasteParam !== null) {
-            if (is_bool($isWasteParam)) {
-                $wasteIncurred = $isWasteParam;
-            } else {
-                $parsedBool = filter_var($isWasteParam, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-                $wasteIncurred = $parsedBool ?? (bool)$isWasteParam;
+        if ($hasWasteParam && $isWasteParam !== null) {
+            $parsedBool = cf_bool($isWasteParam);
+            if ($parsedBool === null) {
+                fail(422, 'Invalid waste indicator flag.');
             }
+            $wasteIncurred = $parsedBool;
         } else {
             $lowerReason = strtolower($reason);
             foreach ($wasteKeywords as $kw) {

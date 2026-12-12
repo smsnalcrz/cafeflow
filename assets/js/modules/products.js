@@ -650,7 +650,7 @@ window.CafeFlow = window.CafeFlow || {};
 
         <!-- Display Label -->
 
-        <input type="text" class="size-label-input" data-index="${index}" value="${item.label ? escapeHtml(item.label) : ''}" placeholder="${escapeHtml(item.oz)}oz ${escapeHtml(item.temp)}" title="Display name on POS and receipts">
+        <input type="text" class="size-label-input" data-index="${index}" maxlength="50" value="${item.label ? escapeHtml(item.label) : ''}" placeholder="${escapeHtml(item.oz)}oz ${escapeHtml(item.temp)}" title="Display name on POS and receipts">
 
 
 
@@ -660,7 +660,7 @@ window.CafeFlow = window.CafeFlow || {};
 
           <span class="currency-prefix">₱</span>
 
-          <input type="number" step="0.01" min="0" class="size-price-input" data-index="${index}" value="${item.price !== null && item.price !== undefined ? escapeHtml(item.price) : ''}" placeholder="0.00" inputmode="decimal" required>
+          <input type="number" step="0.01" min="0" max="999999.99" class="size-price-input" data-index="${index}" value="${item.price !== null && item.price !== undefined ? escapeHtml(item.price) : ''}" placeholder="0.00" inputmode="decimal" required>
 
         </div>
 
@@ -842,13 +842,16 @@ window.CafeFlow = window.CafeFlow || {};
 
 
 
+  function isFoodCategory(cat) {
+    const c = (cat || '').toLowerCase();
+    return ['croffle', 'coffle', 'pastry', 'sandwich', 'snack', 'meal', 'dessert', 'bakery', 'food'].some(f => c.includes(f));
+  }
+
   function updateProductSizeFields(cat, forceReset = false) {
 
-    const c = (cat || '').toLowerCase();
+    const c = (cat || '').toLowerCase().trim();
 
-    const isFood = c.includes('croffle') || c.includes('pastry') || c.includes('sandwich') ||
-
-                   c.includes('snack') || c.includes('meal') || c.includes('dessert') || c.includes('bakery');
+    const isFood = isFoodCategory(c);
 
     const isCoffee = c === 'coffee';
 
@@ -866,7 +869,10 @@ window.CafeFlow = window.CafeFlow || {};
 
 
 
-    if (hasSizesCheck) hasSizesCheck.checked = isBev;
+    if (hasSizesCheck) {
+      hasSizesCheck.checked = isBev;
+      hasSizesCheck.disabled = isFood;
+    }
 
     if (sBox) sBox.hidden = !isBev;
 
@@ -876,7 +882,9 @@ window.CafeFlow = window.CafeFlow || {};
 
     if (hasSizesLabel) {
 
-      hasSizesLabel.innerHTML = '<strong>Enable Cup Sizes</strong> (Flexible sizes & Hot/Cold options)';
+      hasSizesLabel.innerHTML = isFood
+        ? '<strong>Fixed Price Item</strong> (Cup sizes are not used for food/pastry items)'
+        : '<strong>Enable Cup Sizes</strong> (Flexible sizes & Hot/Cold options)';
 
     }
 
@@ -1012,21 +1020,29 @@ window.CafeFlow = window.CafeFlow || {};
 
     // Cup sizes handling
 
-    const isFood = ['croffle', 'pastry', 'sandwich', 'snack', 'meal', 'dessert', 'bakery'].some(f => targetCat.toLowerCase().includes(f));
+    const isFood = isFoodCategory(targetCat);
 
     const isBeverage = !isFood;
 
-    const hasSizes = prod && typeof prod.has_sizes !== 'undefined'
-
-      ? Boolean(Number(prod.has_sizes))
-
-      : isBeverage;
+    const hasSizes = isFood
+      ? false
+      : (prod && typeof prod.has_sizes !== 'undefined' ? Boolean(Number(prod.has_sizes)) : isBeverage);
 
 
 
     const hasSizesCheck = $('#pHasSizes');
 
-    if (hasSizesCheck) hasSizesCheck.checked = hasSizes;
+    if (hasSizesCheck) {
+      hasSizesCheck.checked = hasSizes;
+      hasSizesCheck.disabled = isFood;
+    }
+
+    const hasSizesLabel = $('#pHasSizesLabel');
+    if (hasSizesLabel) {
+      hasSizesLabel.innerHTML = isFood
+        ? '<strong>Fixed Price Item</strong> (Cup sizes are not used for food/pastry items)'
+        : '<strong>Enable Cup Sizes</strong> (Flexible sizes & Hot/Cold options)';
+    }
 
     const sBox = $('#pSizesContainer');
 
@@ -1174,7 +1190,26 @@ window.CafeFlow = window.CafeFlow || {};
 
 
 
+  const ALLOWED_SUPPLY_UNITS = ['g', 'kg', 'ml', 'l', 'pcs', 'shots', 'sack', 'packs', 'bottles', 'cans', 'cups', 'boxes'];
+  const MAX_PRODUCT_PRICE = 999999.99;
+  const MAX_SUPPLY_QTY = 9999999;
+
+  function parseStrictDecimal(raw) {
+    const s = String(raw ?? '').trim().replace(/,/g, '');
+    if (!s || !/^-?\d+(?:\.\d{1,2})?$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function isDiscreteSupplyUnit(unit, name = '') {
+    const u = String(unit || '').trim().toLowerCase();
+    if (['cups', 'boxes', 'bottles', 'cans', 'packs'].includes(u)) return true;
+    return u === 'pcs' && /\b(cup|lid|straw|box|bottle|can|pack)s?\b/i.test(String(name || ''));
+  }
+
   async function submitQuickAddSupply() {
+    const saveBtn = $('#quickSupplySaveBtn');
+    if (saveBtn && saveBtn.disabled) return;
 
     const errEl = $('#quickSupplyError');
 
@@ -1186,21 +1221,39 @@ window.CafeFlow = window.CafeFlow || {};
 
     const name = ($('#quickSupplyName').value || '').trim();
 
-    const unit = ($('#quickSupplyUnit').value || '').trim();
+    const unitRaw = ($('#quickSupplyUnit').value || '').trim();
 
-    const stock = parseFloat($('#quickSupplyStock').value) || 0;
+    const unitLower = unitRaw.toLowerCase();
 
-    const threshold = parseFloat($('#quickSupplyThreshold').value) || 0;
+    const unit = unitLower === 'l' ? 'L' : unitLower;
+
+    const stockStr = String($('#quickSupplyStock').value ?? '').trim();
+
+    const threshStr = String($('#quickSupplyThreshold').value ?? '').trim();
+
+    const stock = stockStr === '' ? 0 : parseStrictDecimal(stockStr);
+
+    const threshold = threshStr === '' ? 0 : parseStrictDecimal(threshStr);
 
 
 
-    if (!name) return showErr('Supply item name is required.');
+    if (!name || name.length > 100) return showErr('Supply item name is required (1 to 100 characters).');
 
-    if (!unit) return showErr('Unit of measure is required (e.g. g, ml, pcs, shots).');
+    if (!unitRaw || !ALLOWED_SUPPLY_UNITS.includes(unitLower)) {
+      return showErr('Unit must be one of: g, kg, ml, L, pcs, shots, sack, packs, bottles, cans, cups, boxes.');
+    }
 
-    if (isNaN(stock) || stock < 0) return showErr('Starting stock must be a number of 0 or more.');
+    if (stock === null || stock < 0 || stock > MAX_SUPPLY_QTY) {
+      return showErr(`Starting stock must be between 0 and ${MAX_SUPPLY_QTY.toLocaleString()} (up to 2 decimal places).`);
+    }
 
-    if (isNaN(threshold) || threshold < 0) return showErr('Restock alert must be a number of 0 or more.');
+    if (threshold === null || threshold < 0 || threshold > MAX_SUPPLY_QTY) {
+      return showErr(`Restock alert must be between 0 and ${MAX_SUPPLY_QTY.toLocaleString()} (up to 2 decimal places).`);
+    }
+
+    if (isDiscreteSupplyUnit(unit, name) && (!Number.isInteger(stock) || !Number.isInteger(threshold))) {
+      return showErr(`Stock and alert for packaging unit "${unit}" must be whole numbers.`);
+    }
 
 
 
@@ -1219,8 +1272,6 @@ window.CafeFlow = window.CafeFlow || {};
     }
 
 
-
-    const saveBtn = $('#quickSupplySaveBtn');
 
     saveBtn.disabled = true;
 
@@ -1291,7 +1342,13 @@ window.CafeFlow = window.CafeFlow || {};
 
     e.preventDefault();
 
+    const saveBtn = $('#saveProductBtn');
+
+    if (saveBtn && saveBtn.disabled) return;
+
     const err = $('#productSheetError');
+
+    if (err) err.hidden = true;
 
     const showErr = msg => { err.textContent = msg; err.hidden = false; };
 
@@ -1299,15 +1356,27 @@ window.CafeFlow = window.CafeFlow || {};
 
     const name = $('#pName').value.trim();
 
-    const category = $('#pCategory').value.trim() || 'General';
+    const category = $('#pCategory').value.trim();
 
-    const hasSizes = $('#pHasSizes') ? $('#pHasSizes').checked : false;
+    const isFood = isFoodCategory(category);
+
+    const hasSizes = isFood ? false : ($('#pHasSizes') ? $('#pHasSizes').checked : false);
+
+
+
+    if (!name || name.length > 120) return showErr('Product name is required (1 to 120 characters).');
+
+    if (!category || category.length > 60) return showErr('Please select a valid product category.');
 
 
 
     let price = 0;
 
     const sizesData = [];
+
+    const seenSizes = new Set();
+
+    const isCoffee = category.toLowerCase() === 'coffee';
 
 
 
@@ -1325,27 +1394,63 @@ window.CafeFlow = window.CafeFlow || {};
 
         const item = productSheetSizes[i];
 
-        const pVal = parseFloat(item.price);
+        const ozVal = parseInt(item.oz, 10);
 
-        if (isNaN(pVal) || pVal < 0) {
+        if (![8, 12, 16, 20, 22, 24].includes(ozVal)) {
 
-          return showErr(`Please enter a valid price for ${item.label || (item.oz + 'oz')} (₱0.00 or more).`);
+          return showErr(`Unsupported cup size "${item.oz}oz".`);
 
         }
 
-        const isHot = (item.temp || '').toLowerCase() === 'hot';
+        if (isCoffee && ozVal === 22) {
 
-        const sCode = isHot ? `${item.oz}oz_hot` : `${item.oz}oz`;
+          return showErr('Coffee beverages use 12oz Hot or 16oz Cold only (22oz is not used for Coffee).');
+
+        }
+
+        const tempVal = (item.temp || '').trim().toLowerCase() === 'hot' ? 'Hot' : 'Cold';
+
+        const sizeKey = `${ozVal}:${tempVal}`;
+
+        if (seenSizes.has(sizeKey)) {
+
+          return showErr(`Duplicate size option "${ozVal}oz ${tempVal}" — please remove duplicates.`);
+
+        }
+
+        seenSizes.add(sizeKey);
+
+
+
+        const pVal = parseStrictDecimal(item.price);
+
+        const labelStr = String(item.label || `${ozVal}oz ${tempVal}`).trim();
+
+        if (labelStr.length > 50) {
+
+          return showErr(`Display label for ${ozVal}oz ${tempVal} cannot exceed 50 characters.`);
+
+        }
+
+        if (pVal === null || pVal < 0 || pVal > MAX_PRODUCT_PRICE) {
+
+          return showErr(`Please enter a valid price for ${labelStr} (₱0.00 to ₱${MAX_PRODUCT_PRICE.toLocaleString()}).`);
+
+        }
+
+        const isHot = tempVal === 'Hot';
+
+        const sCode = isHot ? `${ozVal}oz_hot` : `${ozVal}oz`;
 
         sizesData.push({
 
           code: sCode,
 
-          oz: item.oz,
+          oz: ozVal,
 
-          temp: item.temp || 'Cold',
+          temp: tempVal,
 
-          label: item.label || `${item.oz}oz ${item.temp || 'Cold'}`,
+          label: labelStr,
 
           price: pVal
 
@@ -1363,15 +1468,15 @@ window.CafeFlow = window.CafeFlow || {};
 
     } else {
 
-      price = parseFloat($('#pPrice').value);
+      price = parseStrictDecimal($('#pPrice').value);
 
-      if (isNaN(price) || price < 0) return showErr('Please enter a valid price (₱0.00 or more).');
+      if (price === null || price < 0 || price > MAX_PRODUCT_PRICE) {
+
+        return showErr(`Please enter a valid fixed price (₱0.00 to ₱${MAX_PRODUCT_PRICE.toLocaleString()}).`);
+
+      }
 
     }
-
-
-
-    if (!name) return showErr('Product name is required.');
 
 
 
@@ -1379,13 +1484,13 @@ window.CafeFlow = window.CafeFlow || {};
 
     for (const [itemId, deductAmt] of selectedSupplies.entries()) {
 
-      const amt = parseFloat(deductAmt);
+      const amt = parseStrictDecimal(deductAmt);
 
-      if (isNaN(amt) || amt <= 0) {
+      if (amt === null || amt <= 0 || amt > MAX_PRODUCT_PRICE) {
 
         const found = cachedInventoryItems.find(it => it.item_id === itemId);
 
-        return showErr(`Deduction amount for "${found ? found.name : 'ingredient'}" must be greater than 0.`);
+        return showErr(`Deduction amount for "${found ? found.name : 'ingredient'}" must be between 0.01 and ${MAX_PRODUCT_PRICE.toLocaleString()}.`);
 
       }
 
@@ -1478,8 +1583,6 @@ window.CafeFlow = window.CafeFlow || {};
     }
 
 
-
-    const saveBtn = $('#saveProductBtn');
 
     saveBtn.disabled = true;
 

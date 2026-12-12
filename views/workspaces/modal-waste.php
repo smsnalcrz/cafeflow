@@ -27,28 +27,28 @@
 
           <div class="picker-group" id="wasteHourlyPickerGroup" hidden>
             <label for="wasteHourlyDatePicker" class="picker-label">Date:</label>
-            <input type="date" id="wasteHourlyDatePicker" class="date-input">
+            <input type="date" id="wasteHourlyDatePicker" class="date-input" min="2020-01-01" max="2099-12-31">
             <span class="pill-range">24-Hour Breakdown</span>
             <button type="button" class="btn ghost small" id="wasteJumpHourlyTodayBtn">Today</button>
           </div>
 
           <div class="picker-group" id="wasteDailyPickerGroup">
             <label for="wasteDailyDatePicker" class="picker-label">Date:</label>
-            <input type="date" id="wasteDailyDatePicker" class="date-input">
+            <input type="date" id="wasteDailyDatePicker" class="date-input" min="2020-01-01" max="2099-12-31">
             <span class="pill-range">Single Day</span>
             <button type="button" class="btn ghost small" id="wasteJumpDailyTodayBtn">Today</button>
           </div>
 
           <div class="picker-group" id="wasteWeeklyPickerGroup" hidden>
             <label for="wasteWeeklyDatePicker" class="picker-label">Start Date:</label>
-            <input type="date" id="wasteWeeklyDatePicker" class="date-input">
+            <input type="date" id="wasteWeeklyDatePicker" class="date-input" min="2020-01-01" max="2099-12-31">
             <span class="pill-range" id="wasteWeeklyBadge">7-Day Span</span>
             <button type="button" class="btn ghost small" id="wasteJumpThisWeekBtn">This Week</button>
           </div>
 
           <div class="picker-group" id="wasteMonthlyPickerGroup" hidden>
             <label for="wasteMonthPicker" class="picker-label">Month:</label>
-            <input type="month" id="wasteMonthPicker" class="date-input">
+            <input type="month" id="wasteMonthPicker" class="date-input" min="2020-01" max="2099-12">
             <span class="pill-range" id="wasteMonthlyBadge">Full Month</span>
             <button type="button" class="btn ghost small" id="wasteJumpThisMonthBtn">This Month</button>
           </div>
