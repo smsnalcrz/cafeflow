@@ -830,12 +830,31 @@ window.CafeFlow = window.CafeFlow || {};
   /* ------------------------------------------------------------------ *
    *  Section 6: Model Evaluation & Diagnostics
    * ------------------------------------------------------------------ */
-  function renderModelAuditSection(container, evalData) {
+  function renderModelAuditSection(container, evalData, v2) {
     const algoName = evalData.algorithm || 'Multi-Seasonal Decomposition & Linear Trend Regression';
     const hasAcc = evalData.accuracy_pct !== null && evalData.accuracy_pct !== undefined;
     const hasWape = evalData.wape_pct !== null && evalData.wape_pct !== undefined;
     const hasMae = evalData.mae !== null && evalData.mae !== undefined;
     const hasRmse = evalData.rmse !== null && evalData.rmse !== undefined;
+    const cov = (v2 && v2.coverage) || {};
+    const band = (v2 && v2.model && v2.model.band) || {};
+    const grandMean = evalData.grand_daily_mean !== undefined && evalData.grand_daily_mean !== null
+      ? money(evalData.grand_daily_mean)
+      : 'Unavailable';
+    const paydayLift = evalData.payday_lift_pct !== undefined && evalData.payday_lift_pct !== null
+      ? `+${Number(evalData.payday_lift_pct).toFixed(1)}%`
+      : 'N/A';
+    const weekendSurge = evalData.weekend_surge_pct !== undefined && evalData.weekend_surge_pct !== null
+      ? `+${Number(evalData.weekend_surge_pct).toFixed(1)}%`
+      : 'N/A';
+    const trainDays = Number(cov.training_days || evalData.training_days || 0);
+    const cutoffStr = cov.observation_cutoff || evalData.observation_cutoff || 'latest';
+    const spanStr = (cov.first_tx_date && cov.latest_tx_date)
+      ? `${cov.first_tx_date} to ${cov.latest_tx_date}`
+      : `Up to ${cutoffStr}`;
+    const fullYearTxt = cov.has_full_year_history
+      ? 'Full annual seasonal cycle active'
+      : 'Partial-year history (<360d seasonal guard)';
 
     const sec = h('div', { class: 'pred-explain-section', style: 'margin-bottom: 24px;' });
     let detailsPanel;
@@ -874,7 +893,32 @@ window.CafeFlow = window.CafeFlow || {};
     );
 
     detailsPanel = h('div', { class: 'pred-method-details', hidden: !_showMethodDetails },
-      h('div', { class: 'pred-table-note', text: `Winsorization (IQR bounds), 60-day linear trend clamp, and trailing holdout evaluated over ${evalData.training_days || 0} operating days up to ${evalData.observation_cutoff || 'latest'}.` })
+      h('div', { class: 'pred-explain-grid' },
+        h('div', { class: 'pred-explain-card' },
+          h('strong', { class: 'pred-explain-title', text: '1. Forecasting Pipeline' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: 'Completed POS days undergo IQR winsorization, then combine Grand Daily Mean, a 60-day clamped linear trend slope, Day-of-Week, Month-of-Year, Quincena Payday, and Operating-Day Ratio before ₱100 floor rounding.'
+          }),
+          h('span', { class: 'pred-factor-metric', text: `Grand Daily Mean: ${grandMean}` })
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('strong', { class: 'pred-explain-title', text: '2. Calibrated Drivers & Span' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: `Calibrated on ${trainDays.toLocaleString()} operating days (${spanStr}, cutoff ${cutoffStr}). ${fullYearTxt}.`
+          }),
+          h('span', { class: 'pred-factor-metric', text: `Payday Lift: ${paydayLift} · Weekend Surge: ${weekendSurge}` })
+        ),
+        h('div', { class: 'pred-explain-card' },
+          h('strong', { class: 'pred-explain-title', text: '3. Holdout Validation & Scope' }),
+          h('p', {
+            class: 'pred-explain-desc',
+            text: `Accuracy and error metrics come from trailing holdout backtesting in PHP/day. Shaded ± daily RMSE is empirical backtest dispersion (not a 95% confidence interval); category filter scopes products & materials only.`
+          }),
+          h('span', { class: 'pred-factor-metric', text: band.available ? 'Band: ± Daily RMSE active' : (band.reason || 'Band omitted on this granularity') })
+        )
+      )
     );
     sec.append(detailsPanel);
     container.append(sec);
