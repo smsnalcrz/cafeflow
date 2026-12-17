@@ -21,8 +21,8 @@ $pdo = db();
 $tz = new DateTimeZone('Asia/Manila');
 
 cf_analytics_validate_scalar_params($_GET, [
-    'date', 'start', 'end', 'start_date', 'end_date',
-    'type', 'mode', 'month', 'year', 'cutoff_date', 'payment_method', 'category',
+    'range', 'date', 'start', 'end', 'start_date', 'end_date',
+    'type', 'mode', 'month', 'year', 'cutoff_date', 'payment_method', 'category', 'all', 'legacy',
 ], 400);
 
 $dateParam  = isset($_GET['date'])  ? trim($_GET['date'])  : null;
@@ -37,6 +37,8 @@ if ($typeParam === 'predictive' && $userRole !== 'manager') {
     fail(403, 'Access denied: Predictive Machine Learning Analytics exports are restricted to Store Managers.');
 }
 
+$expPay = 'all';
+$expCat = 'all';
 if ($typeParam === 'sales') {
     $startParam = cf_analytics_resolve_alias($_GET, 'start', 'start_date', 400);
     $endParam   = cf_analytics_resolve_alias($_GET, 'end', 'end_date', 400);
@@ -44,9 +46,6 @@ if ($typeParam === 'sales') {
     $expCat = isset($_GET['category']) && trim($_GET['category']) !== '' ? strtolower(trim($_GET['category'])) : 'all';
     if (!in_array($expPay, ['all', 'cash', 'gcash'], true) || !in_array($expCat, ['all', 'drinks', 'snacks'], true)) {
         fail(422, 'Unsupported payment_method or category parameter.');
-    }
-    if ($expPay !== 'all' || $expCat !== 'all') {
-        fail(422, 'Filtered sales workbook export by payment_method or category is not supported; clear filters to export the full period.');
     }
 } else {
     $startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
@@ -61,6 +60,49 @@ function is_valid_iso_date(?string $str): bool {
     $mo = (int) $m[2];
     $d = (int) $m[3];
     return $y >= 2000 && $y <= 2100 && checkdate($mo, $d, $y);
+}
+
+// Resolve ?range=... shortcuts on sales exports (e.g., ?range=7days&start=YYYY-MM-DD, ?range=month, ?range=year)
+$salesRangeParam = ($typeParam === 'sales' && isset($_GET['range']) && trim((string) $_GET['range']) !== '')
+    ? strtolower(trim((string) $_GET['range']))
+    : null;
+if ($salesRangeParam !== null) {
+    if (!in_array($salesRangeParam, ['today', 'date', '7days', '7day', 'week', 'month', 'year', 'custom'], true)) {
+        fail(422, 'Unsupported range parameter for sales export.');
+    }
+    if ($salesRangeParam === '7days' || $salesRangeParam === '7day' || $salesRangeParam === 'week') {
+        $baseStart = $startParam ?: ($dateParam ?: (new DateTimeImmutable('today', $tz))->modify('-6 days')->format('Y-m-d'));
+        if (!is_valid_iso_date($baseStart)) {
+            fail(422, 'Invalid start date for 7-day export. Use YYYY-MM-DD.');
+        }
+        $startParam = $baseStart;
+        if ($endParam === null || $endParam === '') {
+            $endParam = (new DateTimeImmutable($baseStart, $tz))->modify('+6 days')->format('Y-m-d');
+        }
+    } elseif ($salesRangeParam === 'month') {
+        $mRaw = isset($_GET['month']) && trim((string) $_GET['month']) !== '' ? trim((string) $_GET['month']) : (new DateTimeImmutable('today', $tz))->format('Y-m');
+        if (cf_valid_iso_month($mRaw, 2000, 2100) === null) {
+            fail(422, 'Invalid month parameter. Use YYYY-MM.');
+        }
+        $dtM = DateTimeImmutable::createFromFormat('!Y-m-d', $mRaw . '-01', $tz);
+        $startParam = $dtM->format('Y-m-d');
+        $endParam = $dtM->modify('+1 month -1 day')->format('Y-m-d');
+    } elseif ($salesRangeParam === 'year') {
+        if ($userRole !== 'manager') {
+            fail(403, 'Annual sales exports are restricted to store managers.');
+        }
+        $yRaw = isset($_GET['year']) && trim((string) $_GET['year']) !== '' ? trim((string) $_GET['year']) : (new DateTimeImmutable('today', $tz))->format('Y');
+        $yrInt = as_int($yRaw, 2000, 2100);
+        if ($yrInt === null) {
+            fail(422, 'Invalid year parameter (2000-2100).');
+        }
+        $startParam = sprintf('%04d-01-01', $yrInt);
+        $endParam = sprintf('%04d-12-31', $yrInt);
+    } elseif ($salesRangeParam === 'today') {
+        $dateParam = (new DateTimeImmutable('today', $tz))->format('Y-m-d');
+        $startParam = null;
+        $endParam = null;
+    }
 }
 
 /**
@@ -187,72 +229,81 @@ if (!empty($_GET['legacy'])) {
 }
 
 // Prepare download filename
+$filterSuffix = '';
+if ($typeParam === 'sales') {
+    if ($expPay !== 'all') {
+        $filterSuffix .= '_' . $expPay;
+    }
+    if ($expCat !== 'all') {
+        $filterSuffix .= '_' . $expCat;
+    }
+}
 if ($typeParam === 'inventory') {
     $filename = 'DK_Cafe_Inventory_Stock_Report_' . date('Ymd_His') . '.xlsx';
 } elseif ($typeParam === 'predictive') {
     $filename = 'DK_Cafe_Executive_Predictive_Forecast_' . $filenameSuffix . '.xlsx';
 } else {
-    $filename = 'DK_Cafe_Executive_Sales_Audit_' . $filenameSuffix . '.xlsx';
+    $filename = 'DK_Cafe_Executive_Sales_Audit_' . $filenameSuffix . $filterSuffix . '.xlsx';
 }
 
 // Primary engine: Pure-PHP native OpenXML (.xlsx) workbook aligned with live PHP models
-if (class_exists('ZipArchive')) {
-    try {
-        require_once __DIR__ . '/../core/xlsx_generator.php';
-        release_session_lock();
+try {
+    require_once __DIR__ . '/../core/xlsx_generator.php';
+    release_session_lock();
 
-        if ($typeParam === 'inventory') {
-            cafeflow_export_inventory_xlsx($pdo, $tempFile);
-        } elseif ($typeParam === 'predictive') {
-            $predMode = strtolower(trim((string) ($_GET['mode'] ?? '')));
-            if (!in_array($predMode, ['daily', '7days', 'month', 'year', 'custom'], true)) {
-                if (!empty($_GET['date']) && !$startParam) {
-                    $predMode = 'daily';
-                } elseif ($startParam && $endParam) {
-                    $spanDays = (int) (new DateTimeImmutable($startParam))->diff(new DateTimeImmutable($endParam))->format('%a') + 1;
-                    $predMode = $spanDays <= 7 ? '7days' : ($spanDays <= 31 ? 'month' : 'year');
-                } else {
-                    $predMode = 'daily';
-                }
+    if ($typeParam === 'inventory') {
+        cafeflow_export_inventory_xlsx($pdo, $tempFile);
+    } elseif ($typeParam === 'predictive') {
+        $predMode = strtolower(trim((string) ($_GET['mode'] ?? '')));
+        if (!in_array($predMode, ['daily', '7days', 'month', 'year', 'custom'], true)) {
+            if (!empty($_GET['date']) && !$startParam) {
+                $predMode = 'daily';
+            } elseif ($startParam && $endParam) {
+                $spanDays = (int) (new DateTimeImmutable($startParam))->diff(new DateTimeImmutable($endParam))->format('%a') + 1;
+                $predMode = $spanDays <= 7 ? '7days' : ($spanDays <= 31 ? 'month' : 'year');
+            } else {
+                $predMode = 'daily';
             }
-            $predParams = $_GET;
-            if ($predMode === '7days' && empty($predParams['start_date']) && $startParam) {
-                $predParams['start_date'] = $startParam;
-            }
-            if ($predMode === 'month' && empty($predParams['month']) && $startParam) {
-                $predParams['month'] = substr($startParam, 0, 7);
-            }
-            if ($predMode === 'year' && empty($predParams['year']) && $startParam) {
-                $predParams['year'] = (int) substr($startParam, 0, 4);
-            }
-            cafeflow_export_predictive_xlsx($pdo, $tempFile, $predMode, $predParams);
-        } else {
-            cafeflow_export_sales_xlsx($pdo, $tempFile, [
-                'all'          => $allParam,
-                'start'        => $startParam,
-                'end'          => $endParam,
-                'date'         => $dateParam,
-                'include_mock' => true,
-            ]);
         }
+        $predParams = $_GET;
+        if ($predMode === '7days' && empty($predParams['start_date']) && $startParam) {
+            $predParams['start_date'] = $startParam;
+        }
+        if ($predMode === 'month' && empty($predParams['month']) && $startParam) {
+            $predParams['month'] = substr($startParam, 0, 7);
+        }
+        if ($predMode === 'year' && empty($predParams['year']) && $startParam) {
+            $predParams['year'] = (int) substr($startParam, 0, 4);
+        }
+        cafeflow_export_predictive_xlsx($pdo, $tempFile, $predMode, $predParams);
+    } else {
+        cafeflow_export_sales_xlsx($pdo, $tempFile, [
+            'all'            => $allParam,
+            'start'          => $startParam,
+            'end'            => $endParam,
+            'date'           => $dateParam,
+            'payment_method' => $expPay,
+            'category'       => $expCat,
+            'include_mock'   => true,
+        ]);
+    }
 
-        if (file_exists($tempFile) && filesize($tempFile) > 0) {
-            if (!headers_sent()) {
-                header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-                header('Content-Disposition: attachment; filename="' . $filename . '"');
-                header('Content-Length: ' . filesize($tempFile));
-                header('Cache-Control: max-age=0, no-cache, must-revalidate');
-                header('Pragma: public');
-            }
-            readfile($tempFile);
-            @unlink($tempFile);
-            exit;
+    if (file_exists($tempFile) && filesize($tempFile) > 0) {
+        if (!headers_sent()) {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('Content-Length: ' . filesize($tempFile));
+            header('Cache-Control: max-age=0, no-cache, must-revalidate');
+            header('Pragma: public');
         }
-    } catch (Throwable $xlsxErr) {
-        error_log('[CafeFlow Native XLSX Export] ' . $xlsxErr->getMessage());
-        if (file_exists($tempFile)) {
-            @unlink($tempFile);
-        }
+        readfile($tempFile);
+        @unlink($tempFile);
+        exit;
+    }
+} catch (Throwable $xlsxErr) {
+    error_log('[CafeFlow Native XLSX Export] ' . $xlsxErr->getMessage());
+    if (file_exists($tempFile)) {
+        @unlink($tempFile);
     }
 }
 

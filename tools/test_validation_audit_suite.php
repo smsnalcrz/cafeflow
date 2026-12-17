@@ -809,8 +809,14 @@ try {
     $rExpBarLong = $httpReq('GET', '/api/export_excel.php?type=sales&start=2026-01-01&end=2026-12-31', $barJar);
     vtest('export_excel blocks Barista >31-day sales export (403)', $rExpBarLong['status'] === 403, "HTTP {$rExpBarLong['status']}");
 
-    $rExpFiltered = $httpReq('GET', '/api/export_excel.php?type=sales&date=2026-12-12&payment_method=cash', $mgrJar);
-    vtest('export_excel rejects unimplemented filtered workbook request honestly (422)', $rExpFiltered['status'] === 422, "HTTP {$rExpFiltered['status']}");
+    $rExpFiltered = $httpReq('GET', '/api/export_excel.php?type=sales&date=2026-12-12&payment_method=cash&category=drinks', $mgrJar);
+    vtest('export_excel supports filtered sales workbook export (200 PK .xlsx)', $rExpFiltered['status'] === 200 && str_starts_with($rExpFiltered['raw'], 'PK'), "HTTP {$rExpFiltered['status']} len=" . strlen($rExpFiltered['raw']));
+
+    $rExpRange7 = $httpReq('GET', '/api/export_excel.php?type=sales&range=7days&start=2026-12-11', $mgrJar);
+    vtest('export_excel resolves range=7days&start=... without requiring end param (200 PK .xlsx)', $rExpRange7['status'] === 200 && str_starts_with($rExpRange7['raw'], 'PK'), "HTTP {$rExpRange7['status']} len=" . strlen($rExpRange7['raw']));
+
+    $rExpBadPay = $httpReq('GET', '/api/export_excel.php?type=sales&date=2026-12-12&payment_method=crypto', $mgrJar);
+    vtest('export_excel rejects unsupported payment_method (422)', $rExpBadPay['status'] === 422, "HTTP {$rExpBadPay['status']}");
 
     $rPred366 = $httpReq('GET', '/api/predictive_api.php?mode=custom&start_date=2026-01-01&end_date=2027-01-01', $mgrJar);
     vtest('predictive_api rejects custom horizon > 365 days (422)', $rPred366['status'] === 422, "HTTP {$rPred366['status']}");

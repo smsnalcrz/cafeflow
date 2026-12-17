@@ -9,6 +9,7 @@
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/csv.php';
+require_once __DIR__ . '/analytics_common.php';
 require_role(['barista', 'manager']);
 
 $pdo = isset($pdo) && ($pdo instanceof PDO) ? $pdo : db();
@@ -49,6 +50,24 @@ if (!empty($allParam)) {
     ];
     $rangeLabel = $today;
     $fileSuffix = $today;
+}
+
+$expPay = isset($expPay) ? $expPay : (isset($_GET['payment_method']) ? strtolower(trim((string) $_GET['payment_method'])) : 'all');
+$expCat = isset($expCat) ? $expCat : (isset($_GET['category']) ? strtolower(trim((string) $_GET['category'])) : 'all');
+if ($expPay === 'cash') {
+    $whereSql .= " AND t.payment_method = 'Cash'";
+} elseif ($expPay === 'gcash') {
+    $whereSql .= " AND t.payment_method = 'GCash'";
+}
+if ($expCat === 'drinks' || $expCat === 'snacks') {
+    $catSqlExpr = cf_analytics_macro_category_sql("COALESCE(mp_cat.category, 'Other')");
+    $targetMacro = $expCat === 'drinks' ? "'drinks'" : "'snacks'";
+    $whereSql .= " AND t.transaction_id IN (
+        SELECT ti_cat.transaction_id
+          FROM transaction_items ti_cat
+          LEFT JOIN menu_products mp_cat ON mp_cat.product_id = ti_cat.product_id
+         WHERE ({$catSqlExpr}) = {$targetMacro}
+    )";
 }
 
 // 2. Fetch Transactions & Items

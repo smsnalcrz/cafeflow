@@ -81,6 +81,7 @@
             <button type="button" data-cat="snacks">Snacks</button>
           </div>
         </div>
+        <button type="button" class="btn ghost small report-reset-filters-btn" id="resetReportFiltersBtn" hidden title="Reset payment and category filters to All">Reset Filters</button>
       </div>
 
       <div class="toolbar-status">

@@ -64,6 +64,7 @@ window.CafeFlow = window.CafeFlow || {};
     if (invModal) invModal.hidden = view !== 'inventory';
 
     const repModal = $('#reportModal');
+    const wasReportHidden = !repModal || repModal.hidden;
     if (repModal) repModal.hidden = view !== 'report';
 
     const accModal = $('#accountsModal');
@@ -115,6 +116,9 @@ window.CafeFlow = window.CafeFlow || {};
       window.CafeFlow.inventory.loadInventory();
     }
     if (view === 'report' && window.CafeFlow.reports && window.CafeFlow.reports.loadReport) {
+      if (wasReportHidden && typeof window.CafeFlow.reports.resetFilters === 'function') {
+        window.CafeFlow.reports.resetFilters(true);
+      }
       window.CafeFlow.reports.loadReport();
     }
     if (view === 'accounts' && currentUser.role === 'manager' && window.CafeFlow.accounts && window.CafeFlow.accounts.loadAccounts) {

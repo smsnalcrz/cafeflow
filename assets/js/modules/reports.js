@@ -61,6 +61,8 @@ window.CafeFlow = window.CafeFlow || {};
 
   let _reportReqSeq = 0;
   let _lastReportData = null;
+  let _lastScrollPeriodKey = '';
+  let _isExporting = false;
   let _reportEventsInitialized = false;
   const _chartReg = analytics ? analytics.createChartRegistry() : null;
 
@@ -76,6 +78,43 @@ window.CafeFlow = window.CafeFlow || {};
 
   function hasActiveDimensionFilters() {
     return filterPayment !== 'all' || filterCategory !== 'all';
+  }
+
+  function resetFilters(silent = false) {
+    filterPayment = 'all';
+    filterCategory = 'all';
+    topLocalCat = 'all';
+    syncToolbarUI();
+    if (!silent) {
+      loadReport();
+    }
+  }
+
+  function getActivePeriodBounds() {
+    const todayIso = manilaTodayIso();
+    if (reportRange === 'date') {
+      return { start: selectedDate || todayIso, end: selectedDate || todayIso };
+    }
+    if (reportRange === '7days') {
+      const s = selected7DayStart || toIsoDate(addDays(parseIsoDate(todayIso), -6));
+      return { start: s, end: toIsoDate(addDays(parseIsoDate(s), 6)) };
+    }
+    if (reportRange === 'month') {
+      const ym = selectedMonth || manilaNowParts().ym;
+      const [yStr, mStr] = ym.split('-');
+      const y = parseInt(yStr, 10) || manilaNowParts().year;
+      const m = parseInt(mStr, 10) || (manilaNowParts().month + 1);
+      const lastDay = new Date(y, m, 0).getDate();
+      return { start: `${y}-${pad2(m)}-01`, end: `${y}-${pad2(m)}-${pad2(lastDay)}` };
+    }
+    if (reportRange === 'year') {
+      const y = selectedYear || manilaNowParts().year;
+      return { start: `${y}-01-01`, end: `${y}-12-31` };
+    }
+    if (reportRange === 'custom') {
+      return { start: customStartDate || todayIso, end: customEndDate || todayIso };
+    }
+    return { start: todayIso, end: todayIso };
   }
 
   function destroyChart(ref) {
@@ -177,16 +216,22 @@ window.CafeFlow = window.CafeFlow || {};
     const calDrawer = $('#reportCalDrawer');
     if (calDrawer) calDrawer.hidden = !calDrawerOpen;
 
-    // Export button scope honesty: Excel workbook exports full-period unfiltered audit
+    // Export button always stays enabled and matches the active period + filters
     const exportBtn = $('#exportExcelBtn');
+    const filteredActive = hasActiveDimensionFilters();
     if (exportBtn) {
-      if (hasActiveDimensionFilters()) {
-        exportBtn.disabled = true;
-        exportBtn.title = 'Clear payment and category filters to export full-period Excel (.xlsx)';
-      } else {
-        exportBtn.disabled = false;
-        exportBtn.title = 'Export executive multi-sheet workbook to Excel (.xlsx)';
-      }
+      exportBtn.disabled = _isExporting;
+      exportBtn.textContent = _isExporting
+        ? 'Exporting (.xlsx)…'
+        : (filteredActive ? 'Export Filtered (.xlsx)' : 'Export Excel (.xlsx)');
+      exportBtn.title = filteredActive
+        ? 'Export active filtered view to Excel (.xlsx)'
+        : 'Export executive multi-sheet workbook to Excel (.xlsx)';
+    }
+
+    const resetBtn = $('#resetReportFiltersBtn');
+    if (resetBtn) {
+      resetBtn.hidden = !filteredActive;
     }
 
     const tips = {
@@ -219,7 +264,13 @@ window.CafeFlow = window.CafeFlow || {};
     renderCalendar();
     const mySeq = ++_reportReqSeq;
     const body = $('#reportBody');
+    const periodBounds = getActivePeriodBounds();
+    const periodKey = `${reportRange}|${periodBounds.start}|${periodBounds.end}`;
     if (body) {
+      if (_lastScrollPeriodKey !== periodKey) {
+        body.scrollTop = 0;
+        _lastScrollPeriodKey = periodKey;
+      }
       body.textContent = '';
       body.append(h('div', { class: 'report-loading-state', text: 'Loading scoped analytics…' }));
     }
@@ -448,8 +499,8 @@ window.CafeFlow = window.CafeFlow || {};
       ),
       h('div', { class: 'sales-kpi-card' },
         h('div', { class: 'sales-kpi-top' },
-          h('span', { class: 'sales-kpi-title', text: 'Average Order Value (AOV)' }),
-          h('span', { class: 'sales-kpi-badge ticket', text: 'Scoped Revenue / Orders' })
+          h('span', { class: 'sales-kpi-title', text: 'Avg Order Value (AOV)' }),
+          h('span', { class: 'sales-kpi-badge ticket', text: 'Revenue / Orders' })
         ),
         h('div', { class: 'sales-kpi-val', text: (aov === null || aov === undefined) ? 'N/A' : money(aov) }),
         h('div', { class: 'sales-kpi-sub', text: orders > 0 ? `Weighted ratio across ${orders.toLocaleString()} orders` : 'Unavailable with zero completed orders' })
@@ -1108,19 +1159,28 @@ window.CafeFlow = window.CafeFlow || {};
     container.textContent = '';
     const records = txData.transactions || [];
     const filteredScopeActive = hasActiveDimensionFilters();
+    const isCappedYear = r.range === 'year' && Number(((r.summary && r.summary.orders) || 0)) > records.length;
 
     const exportBtn = h('button', {
       type: 'button',
       class: 'btn small primary',
-      disabled: filteredScopeActive,
-      text: filteredScopeActive ? 'Export Disabled (Filtered)' : 'Export Excel (.xlsx)',
-      title: filteredScopeActive ? 'Clear payment/category filters to export the full-period Excel workbook' : 'Export full-period multi-sheet presentation workbook (.xlsx)',
+      text: filteredScopeActive ? 'Export Filtered (.xlsx)' : 'Export Excel (.xlsx)',
+      title: filteredScopeActive ? 'Export active filtered view to Excel (.xlsx)' : 'Export multi-sheet presentation workbook (.xlsx)',
       onclick: () => exportTransactions(r.start_date, r.end_date)
     });
 
+    const resetFilterBtn = filteredScopeActive
+      ? h('button', {
+          type: 'button',
+          class: 'btn small ghost tx-reset-filter-btn',
+          text: filterPayment !== 'all' ? 'Show All Cash & GCash' : 'Reset Filters',
+          onclick: () => resetFilters(false)
+        })
+      : null;
+
     container.append(h('div', { class: 'tx-section-head' },
-      h('h3', { text: `Transaction History (${records.length} order${records.length === 1 ? '' : 's'})` }),
-      h('div', { style: 'display: flex; gap: 8px;' }, exportBtn)
+      h('h3', { text: `Transaction History (${records.length} order${records.length === 1 ? '' : 's'}${isCappedYear ? ' shown' : ''})` }),
+      h('div', { style: 'display: flex; gap: 8px; flex-wrap: wrap; align-items: center;' }, resetFilterBtn, exportBtn)
     ));
 
     if (!records.length) {
@@ -1209,7 +1269,8 @@ window.CafeFlow = window.CafeFlow || {};
       h('div', { class: 'tx-table-container' }, gcashTable, gcashEmpty)
     );
 
-    container.append(h('div', { class: 'tx-dual-grid' }, cashCard, gcashCard));
+    const dualGrid = h('div', { class: 'tx-dual-grid' + (filterPayment !== 'all' ? ' single-col' : '') }, cashCard, gcashCard);
+    container.append(dualGrid);
 
     function applyFilter(q) {
       const filtered = records.filter(tx => {
@@ -1253,7 +1314,9 @@ window.CafeFlow = window.CafeFlow || {};
         gcashEmpty.append(h('p', { text: 'No GCash transactions in current filter' }));
       }
 
-      filterBadge.textContent = `${filtered.length} of ${records.length} orders (${cashList.length} Cash · ${gcashList.length} GCash)`;
+      filterBadge.textContent = isCappedYear && !q
+        ? `Showing latest ${filtered.length} (${cashList.length} Cash · ${gcashList.length} GCash) of ${Number(r.summary.orders).toLocaleString()} orders`
+        : `${filtered.length} of ${records.length} orders (${cashList.length} Cash · ${gcashList.length} GCash)`;
     }
 
     searchInput.addEventListener('input', e => {
@@ -1302,9 +1365,8 @@ window.CafeFlow = window.CafeFlow || {};
       type: 'button',
       class: 'btn small primary',
       id: 'bannerExcelBtn',
-      disabled: filteredScopeActive,
-      text: filteredScopeActive ? 'Export Unavailable (Filtered)' : 'Export Excel (.xlsx)',
-      title: filteredScopeActive ? 'Clear payment/category filter to export full-period Excel (.xlsx)' : 'Export full-period workbook (.xlsx)',
+      text: filteredScopeActive ? 'Export Filtered (.xlsx)' : 'Export Excel (.xlsx)',
+      title: filteredScopeActive ? 'Export active filtered view to Excel (.xlsx)' : 'Export multi-sheet workbook (.xlsx)',
       onclick: () => exportTransactions(r.start_date, r.end_date)
     });
 
@@ -1361,28 +1423,73 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   /* ------------------------------------------------------------------ *
-   *  Excel Export
+   *  Excel Export (Reliable fetch + Blob download with server error reporting)
    * ------------------------------------------------------------------ */
-  function exportTransactions(start, end) {
-    if (hasActiveDimensionFilters()) {
-      toast('Clear payment/category filters before exporting the full-period Excel workbook.', 'error', 3500);
-      return;
-    }
+  async function exportTransactions(start, end) {
+    if (_isExporting) return;
+
+    const bounds = (!start || !end) ? getActivePeriodBounds() : { start, end };
+    const sDate = start || bounds.start;
+    const eDate = end || bounds.end;
+
     let url;
-    if (start && end && start !== end) {
-      url = `api/export_excel.php?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`;
-    } else if (start) {
-      url = `api/export_excel.php?date=${encodeURIComponent(start)}`;
+    if (sDate && eDate && sDate !== eDate) {
+      url = `api/export_excel.php?start=${encodeURIComponent(sDate)}&end=${encodeURIComponent(eDate)}`;
+    } else if (sDate) {
+      url = `api/export_excel.php?date=${encodeURIComponent(sDate)}`;
     } else {
       url = 'api/export_excel.php?all=1';
     }
+    url += `&payment_method=${encodeURIComponent(filterPayment)}&category=${encodeURIComponent(filterCategory)}`;
+
+    _isExporting = true;
+    syncToolbarUI();
     toast('Preparing Excel export (.xlsx)…', 'success', 2000);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', '');
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+
+    try {
+      const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+      if (res.status === 401) {
+        window.location.href = 'login.php?timeout=1';
+        return;
+      }
+      const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || ctype.includes('application/json')) {
+        let errMsg = `Export failed (HTTP ${res.status}).`;
+        try {
+          const payload = await res.json();
+          if (payload && payload.error) errMsg = payload.error;
+        } catch (_) {}
+        toast(errMsg, 'error', 4500);
+        return;
+      }
+
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) {
+        toast('Export returned an empty file. Please try again.', 'error', 4000);
+        return;
+      }
+
+      let filename = `DK_Cafe_Sales_Report_${sDate || 'Export'}.xlsx`;
+      const disp = res.headers.get('content-disposition') || '';
+      const fnMatch = disp.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+      if (fnMatch && fnMatch[1]) {
+        filename = decodeURIComponent(fnMatch[1].trim());
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+    } catch (_) {
+      toast('Could not download Excel file. Please check your connection and try again.', 'error', 4500);
+    } finally {
+      _isExporting = false;
+      syncToolbarUI();
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1416,9 +1523,14 @@ window.CafeFlow = window.CafeFlow || {};
 
     $$('#reportCatFilterSeg button').forEach(b => b.addEventListener('click', () => {
       filterCategory = b.dataset.cat || 'all';
-      if (filterCategory !== 'all') topLocalCat = filterCategory;
+      topLocalCat = filterCategory;
       loadReport();
     }));
+
+    const resetFiltersBtn = $('#resetReportFiltersBtn');
+    if (resetFiltersBtn) {
+      resetFiltersBtn.addEventListener('click', () => resetFilters(false));
+    }
 
     const prevBtn = $('#prevPeriodBtn');
     if (prevBtn) prevBtn.addEventListener('click', () => stepPeriod(-1));
@@ -1516,18 +1628,14 @@ window.CafeFlow = window.CafeFlow || {};
     }));
 
     const exportBtn = $('#exportExcelBtn');
-    let exportCooldown = false;
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
-        if (exportCooldown || exportBtn.disabled) return;
-        exportCooldown = true;
-        exportBtn.disabled = true;
-        setTimeout(() => { exportCooldown = false; syncToolbarUI(); }, 1500);
-
+        if (exportBtn.disabled || _isExporting) return;
+        const bounds = getActivePeriodBounds();
         if (_lastReportData && _lastReportData.start_date && _lastReportData.end_date) {
           exportTransactions(_lastReportData.start_date, _lastReportData.end_date);
         } else {
-          exportTransactions(manilaTodayIso(), manilaTodayIso());
+          exportTransactions(bounds.start, bounds.end);
         }
       });
     }
@@ -1556,6 +1664,7 @@ window.CafeFlow = window.CafeFlow || {};
   window.CafeFlow.reports = {
     loadReport,
     loadReportData: loadReport,
+    resetFilters,
     renderReport,
     renderExecutiveKpiGrid,
     renderCalendar,

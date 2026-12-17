@@ -15,6 +15,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/predictive_engine.php';
+require_once __DIR__ . '/report_analytics.php';
 
 final class XlsxWorkbookBuilder
 {
@@ -123,31 +124,129 @@ final class XlsxWorkbookBuilder
 
     public function save(string $outputPath): void
     {
-        if (!class_exists('ZipArchive')) {
-            throw new RuntimeException('PHP ZipArchive extension is required to build .xlsx workbooks.');
-        }
-
         $dir = dirname($outputPath);
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
 
-        $zip = new ZipArchive();
-        if ($zip->open($outputPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            throw new RuntimeException('Unable to open temporary .xlsx archive for writing.');
-        }
-
-        $zip->addFromString('[Content_Types].xml', $this->buildContentTypesXml());
-        $zip->addFromString('_rels/.rels', $this->buildRootRelsXml());
-        $zip->addFromString('xl/workbook.xml', $this->buildWorkbookXml());
-        $zip->addFromString('xl/_rels/workbook.xml.rels', $this->buildWorkbookRelsXml());
-        $zip->addFromString('xl/styles.xml', $this->buildStylesXml());
-
+        $entries = [
+            '[Content_Types].xml'        => $this->buildContentTypesXml(),
+            '_rels/.rels'                => $this->buildRootRelsXml(),
+            'xl/workbook.xml'            => $this->buildWorkbookXml(),
+            'xl/_rels/workbook.xml.rels' => $this->buildWorkbookRelsXml(),
+            'xl/styles.xml'              => $this->buildStylesXml(),
+        ];
         foreach ($this->sheets as $idx => $sheet) {
-            $zip->addFromString('xl/worksheets/sheet' . ($idx + 1) . '.xml', $this->buildSheetXml($sheet));
+            $entries['xl/worksheets/sheet' . ($idx + 1) . '.xml'] = $this->buildSheetXml($sheet);
         }
 
-        $zip->close();
+        if (class_exists('ZipArchive')) {
+            $zip = new ZipArchive();
+            if ($zip->open($outputPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+                foreach ($entries as $name => $content) {
+                    $zip->addFromString($name, $content);
+                }
+                if ($zip->close()) {
+                    return;
+                }
+            }
+        }
+
+        // Pure-PHP PKZIP fallback when ZipArchive extension is absent (e.g., local XAMPP PHP)
+        $this->savePurePhpZip($outputPath, $entries);
+    }
+
+    /**
+     * Builds a standards-compliant OOXML .xlsx ZIP container without PHP ZipArchive.
+     *
+     * @param array<string, string> $entries
+     */
+    private function savePurePhpZip(string $outputPath, array $entries): void
+    {
+        $canDeflate = function_exists('gzdeflate');
+        $localData = '';
+        $centralDir = '';
+        $offset = 0;
+        $count = 0;
+
+        // DOS timestamp (fixed valid timestamp in Manila local time)
+        $dosTime = (12 << 11) | (0 << 5) | 0;
+        $dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;
+
+        foreach ($entries as $name => $raw) {
+            $nameLen = strlen($name);
+            $uncompLen = strlen($raw);
+            $crc = crc32($raw) & 0xFFFFFFFF;
+            $method = 0;
+            $payload = $raw;
+
+            if ($canDeflate) {
+                $deflated = @gzdeflate($raw, 6);
+                if (is_string($deflated)) {
+                    $method = 8;
+                    $payload = $deflated;
+                }
+            }
+
+            $compLen = strlen($payload);
+            $localHeader = pack(
+                'VvvvvvVVVvv',
+                0x04034B50, // Local file header signature
+                20,         // Version needed to extract (2.0)
+                0x0800,     // UTF-8 filename flag
+                $method,    // Compression method (8 = Deflate, 0 = Store)
+                $dosTime,
+                $dosDate,
+                $crc,
+                $compLen,
+                $uncompLen,
+                $nameLen,
+                0           // Extra field length
+            );
+            $localData .= $localHeader . $name . $payload;
+
+            $centralHeader = pack(
+                'VvvvvvvVVVvvvvvVV',
+                0x02014B50, // Central directory signature
+                20,         // Version made by
+                20,         // Version needed
+                0x0800,     // UTF-8 filename flag
+                $method,
+                $dosTime,
+                $dosDate,
+                $crc,
+                $compLen,
+                $uncompLen,
+                $nameLen,
+                0,          // Extra length
+                0,          // Comment length
+                0,          // Disk number start
+                0,          // Internal file attrs
+                0,          // External file attrs
+                $offset     // Relative offset of local header
+            );
+            $centralDir .= $centralHeader . $name;
+            $offset += strlen($localHeader) + $nameLen + $compLen;
+            $count++;
+        }
+
+        $cdSize = strlen($centralDir);
+        $eocd = pack(
+            'VvvvvVVv',
+            0x06054B50, // End of central directory signature
+            0,          // Disk number
+            0,          // Start disk
+            $count,     // Entries on disk
+            $count,     // Total entries
+            $cdSize,    // Size of central directory
+            $offset,    // Offset of central directory
+            0           // Comment length
+        );
+
+        $written = @file_put_contents($outputPath, $localData . $centralDir . $eocd);
+        if ($written === false || $written === 0) {
+            throw new RuntimeException('Unable to write .xlsx workbook to temporary storage.');
+        }
     }
 
     public static function colLetter(int $col1Based): string
@@ -421,89 +520,129 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
     $tz = new DateTimeZone('Asia/Manila');
     $nowStr = (new DateTimeImmutable('now', $tz))->format('M j, Y g:i A');
 
+    $payFilter = strtolower(trim((string) ($opts['payment_method'] ?? 'all')));
+    if (!in_array($payFilter, ['all', 'cash', 'gcash'], true)) {
+        $payFilter = 'all';
+    }
+    $catFilter = strtolower(trim((string) ($opts['category'] ?? 'all')));
+    if (!in_array($catFilter, ['all', 'drinks', 'snacks'], true)) {
+        $catFilter = 'all';
+    }
+
+    $tTsCol = 't.' . db_qi($pdo, 'timestamp');
+
     if (!empty($opts['all'])) {
         $whereT = 'WHERE 1=1';
         $whereW = 'WHERE 1=1';
         $params = [];
         $periodLabel = 'All Available Transactions';
+        $scanStartStr = '2000-01-01 00:00:00';
+        $scanEndStr = '2100-01-01 00:00:00';
     } elseif (!empty($opts['start']) && !empty($opts['end'])) {
         $endExcl = (new DateTimeImmutable($opts['end'], $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
-        $whereT = 'WHERE t.timestamp >= :start AND t.timestamp < :end';
+        $whereT = "WHERE {$tTsCol} >= :start AND {$tTsCol} < :end";
         $whereW = 'WHERE wl.wasted_at >= :start AND wl.wasted_at < :end';
         $params = [':start' => $opts['start'] . ' 00:00:00', ':end' => $endExcl];
         $periodLabel = "{$opts['start']} to {$opts['end']}";
+        $scanStartStr = $params[':start'];
+        $scanEndStr = $params[':end'];
     } else {
         $d = $opts['date'] ?? (new DateTimeImmutable('today', $tz))->format('Y-m-d');
         $endExcl = (new DateTimeImmutable($d, $tz))->modify('+1 day')->format('Y-m-d 00:00:00');
-        $whereT = 'WHERE t.timestamp >= :start AND t.timestamp < :end';
+        $whereT = "WHERE {$tTsCol} >= :start AND {$tTsCol} < :end";
         $whereW = 'WHERE wl.wasted_at >= :start AND wl.wasted_at < :end';
         $params = [':start' => $d . ' 00:00:00', ':end' => $endExcl];
         $periodLabel = $d;
+        $scanStartStr = $params[':start'];
+        $scanEndStr = $params[':end'];
     }
 
-    // 1. Summary KPIs
-    $sumStmt = $pdo->prepare("
-        SELECT COUNT(CASE WHEN t.status = 'Completed' THEN 1 END) AS completed_orders,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' THEN t.total_amount ELSE 0 END), 0) AS completed_sales,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' AND t.payment_method = 'Cash' THEN t.total_amount ELSE 0 END), 0) AS cash_sales,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' AND t.payment_method = 'GCash' THEN t.total_amount ELSE 0 END), 0) AS gcash_sales,
-               COUNT(CASE WHEN t.status = 'Pending' THEN 1 END) AS pending_orders,
-               COUNT(CASE WHEN t.status = 'Cancelled' THEN 1 END) AS cancelled_orders,
-               COUNT(CASE WHEN t.status = 'Voided' THEN 1 END) AS voided_orders,
-               COALESCE(SUM(CASE WHEN t.status IN ('Cancelled','Voided') THEN t.total_amount ELSE 0 END), 0) AS lost_order_rev,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' THEN t.discount ELSE 0 END), 0) AS total_discounts
-          FROM transactions t
-          $whereT
-    ");
-    $sumStmt->execute($params);
-    $sum = $sumStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $scopeBits = [];
+    if ($payFilter !== 'all') {
+        $scopeBits[] = 'Payment: ' . ($payFilter === 'cash' ? 'Cash' : 'GCash');
+    }
+    if ($catFilter !== 'all') {
+        $scopeBits[] = 'Category: ' . ucfirst($catFilter);
+    }
+    $scopeSuffix = !empty($scopeBits) ? (' | ' . implode(' · ', $scopeBits)) : '';
+    $periodSubtitle = $periodLabel . $scopeSuffix;
 
-    $txDateExpr = db_date_expr($pdo, 't.' . db_qi($pdo, 'timestamp'));
-    // Daily trend
-    $dayStmt = $pdo->prepare("
+    // 1. Unified Scoped Metrics (aligned 100% with Sales Report KPIs & Analytics v2)
+    $scan = cf_report_scan_window($pdo, $scanStartStr, $scanEndStr, 'daily', $payFilter, $catFilter, '');
+    $sum = [
+        'completed_orders' => (int) ($scan['orders'] ?? 0),
+        'completed_sales'  => (float) ($scan['revenue'] ?? 0.0),
+        'cash_sales'       => (float) ($scan['cash'] ?? 0.0),
+        'gcash_sales'      => (float) ($scan['gcash'] ?? 0.0),
+        'pending_orders'   => (int) ($scan['status_counts']['pending'] ?? 0),
+        'cancelled_orders' => (int) ($scan['status_counts']['cancelled'] ?? 0),
+        'voided_orders'    => (int) ($scan['status_counts']['voided'] ?? 0),
+        'total_discounts'  => (float) ($scan['discount'] ?? 0.0),
+    ];
+
+    $lostParams = $params;
+    $lostPaySql = $payFilter === 'cash' ? " AND t.payment_method = 'Cash'" : ($payFilter === 'gcash' ? " AND t.payment_method = 'GCash'" : '');
+    $lostStmt = $pdo->prepare("
+        SELECT COALESCE(SUM(CASE WHEN t.status IN ('Cancelled','Voided') THEN t.total_amount ELSE 0 END), 0) AS lost_order_rev
+          FROM transactions t
+          {$whereT}{$lostPaySql}
+    ");
+    $lostStmt->execute($lostParams);
+    $sum['lost_order_rev'] = (float) ($lostStmt->fetchColumn() ?: 0.0);
+
+    // Cancelled/voided counts by date for Sheet 2 alignment
+    $txDateExpr = db_date_expr($pdo, $tTsCol);
+    $cvStmt = $pdo->prepare("
         SELECT {$txDateExpr} AS tx_date,
-               COUNT(CASE WHEN t.status = 'Completed' THEN 1 END) AS orders,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' THEN t.total_amount ELSE 0 END), 0) AS sales,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' AND t.payment_method = 'Cash' THEN t.total_amount ELSE 0 END), 0) AS cash_sales,
-               COALESCE(SUM(CASE WHEN t.status = 'Completed' AND t.payment_method = 'GCash' THEN t.total_amount ELSE 0 END), 0) AS gcash_sales,
                COUNT(CASE WHEN t.status IN ('Cancelled','Voided') THEN 1 END) AS cancelled_voided
           FROM transactions t
-          $whereT
-         GROUP BY tx_date
-         ORDER BY tx_date ASC
+          {$whereT}{$lostPaySql}
+         GROUP BY {$txDateExpr}
     ");
-    $dayStmt->execute($params);
-    $dailyRows = $dayStmt->fetchAll(PDO::FETCH_ASSOC);
+    $cvStmt->execute($lostParams);
+    $cvByDay = [];
+    foreach ($cvStmt->fetchAll(PDO::FETCH_ASSOC) as $cvRow) {
+        $cvByDay[(string) $cvRow['tx_date']] = (int) $cvRow['cancelled_voided'];
+    }
 
-    // Product performance
-    $prodStmt = $pdo->prepare("
-        SELECT COALESCE(mp.name, ti.product_name, 'Item') AS product_name,
-               COALESCE(mp.category, 'Standard') AS category,
-               CASE
-                   WHEN LOWER(COALESCE(mp.category, '')) IN ('coffee', 'milk series', 'milk tea', 'fruit tea / lemonade')
-                        OR LOWER(COALESCE(mp.category, '')) LIKE '%drink%'
-                        OR LOWER(COALESCE(mp.category, '')) LIKE '%coffee%'
-                        OR LOWER(COALESCE(mp.category, '')) LIKE '%tea%'
-                        OR LOWER(COALESCE(mp.category, '')) LIKE '%milk%'
-                        OR LOWER(COALESCE(mp.category, '')) LIKE '%lemonade%'
-                   THEN 'Drinks'
-                   ELSE 'Snacks'
-               END AS macro_type,
-               COALESCE(SUM(ti.quantity), 0) AS units_sold,
-               COALESCE(SUM(ti.quantity * ti.unit_price), 0) AS gross_rev
-          FROM transaction_items ti
-          JOIN transactions t ON t.transaction_id = ti.transaction_id
-          LEFT JOIN menu_products mp ON mp.product_id = ti.product_id
-          $whereT AND t.status = 'Completed'
-         GROUP BY COALESCE(mp.name, ti.product_name, 'Item'), COALESCE(mp.category, 'Standard'), macro_type
-         ORDER BY units_sold DESC, gross_rev DESC
-    ");
-    $prodStmt->execute($params);
-    $prodRows = $prodStmt->fetchAll(PDO::FETCH_ASSOC);
+    $dailyRows = [];
+    $allDayKeys = array_unique(array_merge(array_keys($scan['day_stats'] ?? []), array_keys($cvByDay)));
+    sort($allDayKeys);
+    foreach ($allDayKeys as $dKey) {
+        $dStat = $scan['day_stats'][$dKey] ?? null;
+        $dailyRows[] = [
+            'tx_date'          => $dKey,
+            'orders'           => $dStat ? (int) $dStat['orders'] : 0,
+            'sales'            => $dStat ? round($dStat['net_cents'] / 100.0, 2) : 0.0,
+            'cash_sales'       => $dStat ? round($dStat['cash_cents'] / 100.0, 2) : 0.0,
+            'gcash_sales'      => $dStat ? round($dStat['gcash_cents'] / 100.0, 2) : 0.0,
+            'cancelled_voided' => $cvByDay[$dKey] ?? 0,
+        ];
+    }
 
-    // Itemized ledger
+    $prodRows = [];
+    foreach (($scan['products'] ?? []) as $pr) {
+        $prodRows[] = [
+            'product_name' => (string) $pr['name'],
+            'category'     => (string) $pr['category'],
+            'macro_type'   => ($pr['macro_category'] === 'drinks') ? 'Drinks' : 'Snacks',
+            'units_sold'   => (int) $pr['units'],
+            'gross_rev'    => (float) $pr['revenue'],
+        ];
+    }
+
+    // Itemized ledger (filtered by active payment_method and category when selected)
+    $ledgPaySql = $payFilter === 'cash' ? " AND t.payment_method = 'Cash'" : ($payFilter === 'gcash' ? " AND t.payment_method = 'GCash'" : '');
+    $catSqlExpr = cf_analytics_macro_category_sql("COALESCE(mp.category, 'Other')");
+    $ledgCatSql = '';
+    if ($catFilter === 'drinks') {
+        $ledgCatSql = " AND ({$catSqlExpr}) = 'drinks'";
+    } elseif ($catFilter === 'snacks') {
+        $ledgCatSql = " AND ({$catSqlExpr}) = 'snacks'";
+    }
+
     $ledgStmt = $pdo->prepare("
-        SELECT t.transaction_id, t.timestamp, t.status, t.payment_method, t.reference_number,
+        SELECT t.transaction_id, {$tTsCol} AS timestamp, t.status, t.payment_method, t.reference_number,
                t.discount_type, t.discount, t.tax, t.total_amount, t.is_mock,
                COALESCE(u.full_name, u.username, 'System') AS cashier_name,
                COALESCE(mp.name, ti.product_name, 'Item') AS product_name,
@@ -513,8 +652,8 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
           JOIN transaction_items ti ON ti.transaction_id = t.transaction_id
           LEFT JOIN users u ON u.user_id = t.cashier_user_id
           LEFT JOIN menu_products mp ON mp.product_id = ti.product_id
-          $whereT
-         ORDER BY t.timestamp DESC, t.transaction_id DESC, ti.id ASC
+          {$whereT}{$ledgPaySql}{$ledgCatSql}
+         ORDER BY {$tTsCol} DESC, t.transaction_id DESC, ti.id ASC
     ");
     $ledgStmt->execute($params);
     $ledgerRows = $ledgStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -544,7 +683,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
 
     // ---------------- SHEET 1: Executive Summary ----------------
     $s1 = $wb->addSheet('Executive Summary', '2C1E16', 4);
-    $wb->addBanner($s1, 4, 'DK CAFE · EXECUTIVE SALES & OPERATIONS SUMMARY', "Period: {$periodLabel} | Exported: {$nowStr} | 0% Non-VAT");
+    $wb->addBanner($s1, 4, 'DK CAFE · EXECUTIVE SALES & OPERATIONS SUMMARY', "Period: {$periodSubtitle} | Exported: {$nowStr} | 0% Non-VAT");
     $wb->addRow($s1, 4, ['Metric / KPI', 'Value', 'Share / Detail', 'Operational Notes'], [
         XlsxWorkbookBuilder::STYLE_TH, XlsxWorkbookBuilder::STYLE_TH, XlsxWorkbookBuilder::STYLE_TH, XlsxWorkbookBuilder::STYLE_TH
     ]);
@@ -598,7 +737,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
 
     // ---------------- SHEET 2: Daily Sales Trend ----------------
     $s2 = $wb->addSheet('Daily Sales Trend', 'C87D4B', 4);
-    $wb->addBanner($s2, 7, 'DK CAFE · DAILY SALES PROGRESSION', "Period: {$periodLabel}");
+    $wb->addBanner($s2, 7, 'DK CAFE · DAILY SALES PROGRESSION', "Period: {$periodSubtitle}");
     $wb->addRow($s2, 4, ['Date', 'Completed Orders', 'Gross Sales (₱)', 'Cash (₱)', 'GCash (₱)', 'Avg Ticket (₱)', 'Cancelled / Voided'], array_fill(0, 7, XlsxWorkbookBuilder::STYLE_TH));
     $r = 5;
     $sumOrd = 0; $sumS = 0.0; $sumC = 0.0; $sumG = 0.0; $sumCV = 0;
@@ -630,7 +769,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
 
     // ---------------- SHEET 3: Product Performance ----------------
     $s3 = $wb->addSheet('Product Performance', '2E7D5B', 4);
-    $wb->addBanner($s3, 8, 'DK CAFE · PRODUCT SALES & DEMAND PERFORMANCE', "Period: {$periodLabel}");
+    $wb->addBanner($s3, 8, 'DK CAFE · PRODUCT SALES & DEMAND PERFORMANCE', "Period: {$periodSubtitle}");
     $wb->addRow($s3, 4, ['Rank', 'Product Name', 'Category', 'Segment', 'Units Sold', 'Avg Unit Price (₱)', 'Gross Revenue (₱)', 'Revenue Share %'], array_fill(0, 8, XlsxWorkbookBuilder::STYLE_TH));
     $r = 5;
     $totU = 0; $totPR = 0.0;
@@ -662,7 +801,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
 
     // ---------------- SHEET 4: Itemized Sales Ledger ----------------
     $s4 = $wb->addSheet('Itemized Sales Ledger', '7B5EA7', 4);
-    $wb->addBanner($s4, 15, 'DK CAFE · ITEMIZED POS TRANSACTION LEDGER', "Period: {$periodLabel} | " . count($ledgerRows) . ' Line Items');
+    $wb->addBanner($s4, 15, 'DK CAFE · ITEMIZED POS TRANSACTION LEDGER', "Period: {$periodSubtitle} | " . count($ledgerRows) . ' Line Items');
     $wb->addRow($s4, 4, [
         'Receipt No', 'Timestamp', 'Status', 'Cashier', 'Payment', 'Reference No',
         'Product', 'Cup Size', 'Qty', 'Unit Price (₱)', 'Line Total (₱)',
@@ -742,7 +881,7 @@ function cafeflow_export_sales_xlsx(PDO $pdo, string $outputPath, array $opts): 
 
     // ---------------- SHEET 6: Waste & Loss Audit ----------------
     $s6 = $wb->addSheet('Waste & Loss Audit', 'C93B3B', 4);
-    $wb->addBanner($s6, 8, 'DK CAFE · WASTE & SPOILAGE LOSS AUDIT', "Period: {$periodLabel} | " . count($wasteRows) . ' Recorded Events');
+    $wb->addBanner($s6, 8, 'DK CAFE · WASTE & SPOILAGE LOSS AUDIT', "Store-Wide Period: {$periodLabel} | " . count($wasteRows) . ' Recorded Events');
     $wb->addRow($s6, 4, ['Waste ID', 'Recorded At', 'Transaction Ref', 'Reason', 'Supply Item', 'Quantity Wasted', 'Unit', 'Est. Material Cost (₱)'], array_fill(0, 8, XlsxWorkbookBuilder::STYLE_TH));
     $r = 5;
     $totWC = 0.0;

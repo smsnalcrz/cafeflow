@@ -1074,6 +1074,12 @@
   margin-top: 14px;
   align-items: stretch;
 }
+.tx-dual-grid.single-col {
+  grid-template-columns: 1fr;
+}
+.tx-split-card[hidden] {
+  display: none !important;
+}
 
 @media (max-width: 1024px) {
   .tx-dual-grid {
@@ -3537,9 +3543,29 @@
 .report-filter-bar {
   display: flex;
   align-items: center;
-  gap: 8px 16px;
+  gap: 8px 14px;
   flex-wrap: wrap;
   flex: 0 1 auto;
+}
+.report-reset-filters-btn,
+.tx-reset-filter-btn {
+  border-color: rgba(200, 125, 75, 0.45) !important;
+  color: var(--caramel) !important;
+  background: var(--caramel-pale) !important;
+  font-weight: 700 !important;
+}
+.report-reset-filters-btn:hover,
+.tx-reset-filter-btn:hover {
+  background: var(--caramel) !important;
+  color: #ffffff !important;
+}
+.toolbar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 .filter-cluster {
   display: inline-flex;
