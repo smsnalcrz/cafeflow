@@ -2,7 +2,7 @@
  * CafeFlow POS - Unified Sales Report & Analytics Module
  *
  * Renders one consistent layout across all 6 report ranges (Today, Date, 7-Day, Month,
- * Manager Yearly, and Manager Custom) with composable payment & category filters,
+ * Yearly, and Custom) with composable payment & category filters,
  * Chart.js v4 single-axis trend, horizontal top products, 100% stacked payment mix,
  * data-driven insights, scoped waste & loss summary, and filtered transaction history.
  */
@@ -74,11 +74,6 @@ window.CafeFlow = window.CafeFlow || {};
     'July', 'August', 'September', 'October', 'November', 'December'
   ];
 
-  function isManagerRole() {
-    const r = String((currentUser && currentUser.role) || (window.CafeFlowUser && window.CafeFlowUser.role) || '').toLowerCase();
-    return r === 'manager';
-  }
-
   function hasActiveDimensionFilters() {
     return filterPayment !== 'all' || filterCategory !== 'all';
   }
@@ -147,17 +142,11 @@ window.CafeFlow = window.CafeFlow || {};
    *  Toolbar Synchronization & Query URL Construction
    * ------------------------------------------------------------------ */
   function syncToolbarUI() {
-    const isManager = isManagerRole();
-
     const yearlyBtn = $('#yearlyRangeBtn');
-    if (yearlyBtn) yearlyBtn.hidden = !isManager;
+    if (yearlyBtn) yearlyBtn.hidden = false;
 
     const customBtn = $('#customRangeBtn');
-    if (customBtn) customBtn.hidden = !isManager;
-
-    if (!isManager && (reportRange === 'year' || reportRange === 'custom')) {
-      reportRange = 'today';
-    }
+    if (customBtn) customBtn.hidden = false;
 
     $$('#rangeSeg button').forEach(b => {
       b.classList.toggle('on', b.dataset.range === reportRange);
@@ -856,7 +845,7 @@ window.CafeFlow = window.CafeFlow || {};
       summaryPanel.append(
         h('div', { class: 'summary-scope-header' },
           h('div', { class: 'summary-scope-badge' }, h('span', { class: 'scope-dot' }), h('span', { text: `${catTitle} · Top ${sliced.length} of ${scopedList.length}` })),
-          h('span', { class: 'summary-role-tag', text: isManagerRole() ? 'Manager View' : 'Shift View' })
+          h('span', { class: 'summary-role-tag', text: 'Unified View' })
         ),
         h('div', { class: 'summary-stat-chips' },
           h('div', { class: 'summary-chip' }, h('span', { text: '#1 SKU:' }), h('strong', { text: `${sliced[0].name} (${sliced[0].units} units)` })),
@@ -1064,7 +1053,7 @@ window.CafeFlow = window.CafeFlow || {};
       h('div', { class: 'unified-card-head' },
         h('div', { class: 'unified-card-title-wrap' },
           h('h3', { text: 'Verified Analytics Insights' }),
-          h('span', { class: 'scope-chip', text: isManagerRole() ? 'Manager Analytical Facts' : 'Operational Shift Facts' })
+          h('span', { class: 'scope-chip', text: 'Analytical & Operational Facts' })
         )
       )
     );
@@ -1290,17 +1279,16 @@ window.CafeFlow = window.CafeFlow || {};
   function renderWasteKpiSection(body, r) {
     const ws = r.waste_summary || {};
     const section = h('section', { class: 'report-waste-section' });
-    const headActions = h('div', { style: 'display: flex; gap: 8px; align-items: center;' });
-    if (isManagerRole()) {
-      headActions.append(h('button', {
+    const headActions = h('div', { style: 'display: flex; gap: 8px; align-items: center;' },
+      h('button', {
         type: 'button',
         class: 'btn small primary',
         text: 'Open Waste Reports ↗',
         onclick: () => {
           if (window.CafeFlow.nav && window.CafeFlow.nav.showView) window.CafeFlow.nav.showView('waste');
         }
-      }));
-    }
+      })
+    );
 
     section.append(
       h('div', { class: 'report-waste-head' },

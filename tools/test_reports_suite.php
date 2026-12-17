@@ -220,13 +220,23 @@ reportTest("91+ day custom & year reports use monthly granularity & non-zero mon
     ($yearRep['analytics_v2']['period']['granularity'] ?? '') === 'monthly'
     && abs((float) ($yearRep['summary']['total'] ?? 0.0) - array_sum(array_column($yearRep['monthly_breakdown'] ?? [], 'total'))) < 0.01);
 
-// Barista RBAC blocks strategic annual & expanded custom access, keeps operational access
+// Barista and Manager have full unified parity across all Sales Report modes
 $barToday = runSubApi('api/report.php?range=today', 'barista');
+$barDate = runSubApi('api/report.php?range=date&date=2026-12-12', 'barista');
 $barYear = runSubApi('api/report.php?range=year&year=2026', 'barista');
 $barCustom = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12', 'barista');
 reportTest("Barista operational today report permitted", ($barToday['success'] ?? false) === true);
-reportTest("Barista annual report blocked server-side", ($barYear['success'] ?? true) === false);
-reportTest("Barista custom historical range blocked server-side", ($barCustom['success'] ?? true) === false);
+reportTest("Barista operational insights match Manager insights verbatim",
+    isset($barDate['analytics_v2']['insights'], $decDate['analytics_v2']['insights'])
+    && $barDate['analytics_v2']['insights'] === $decDate['analytics_v2']['insights']);
+reportTest("Barista annual report matches Manager summary & product_performance",
+    ($barYear['success'] ?? false) === true
+    && ($barYear['summary']['total'] ?? -1) === ($yearRep['summary']['total'] ?? -2)
+    && ($barYear['product_performance'] ?? []) === ($yearRep['product_performance'] ?? ['mismatch'])
+    && ($barYear['available_years'] ?? []) === ($yearRep['available_years'] ?? ['mismatch']));
+reportTest("Barista custom historical range matches Manager totals & series",
+    ($barCustom['success'] ?? false) === true
+    && ($barCustom['summary']['total'] ?? -1) === ($decCustomAll['summary']['total'] ?? -2));
 
 // -----------------------------------------------------------------------------
 // Summary

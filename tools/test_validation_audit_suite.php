@@ -786,10 +786,10 @@ try {
     vtest('export_excel rejects reversed date range (422)', $rExpRev['status'] === 422, "HTTP {$rExpRev['status']}");
 
     $rRepBarYear = $httpReq('GET', '/api/report.php?range=year&year=2026', $barJar);
-    vtest('report.php blocks Barista annual report (403)', $rRepBarYear['status'] === 403, "HTTP {$rRepBarYear['status']}");
+    vtest('report.php allows Barista annual report (200)', $rRepBarYear['status'] === 200 && ($rRepBarYear['json']['success'] ?? false) === true, "HTTP {$rRepBarYear['status']}");
 
     $rRepBarCustom = $httpReq('GET', '/api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-10', $barJar);
-    vtest('report.php blocks Barista custom historical range (403)', $rRepBarCustom['status'] === 403, "HTTP {$rRepBarCustom['status']}");
+    vtest('report.php allows Barista custom historical range (200)', $rRepBarCustom['status'] === 200 && ($rRepBarCustom['json']['success'] ?? false) === true, "HTTP {$rRepBarCustom['status']}");
 
     $rRepConflict = $httpReq('GET', '/api/report.php?start=2026-12-01&start_date=2026-12-02&end=2026-12-05', $mgrJar);
     vtest('report.php rejects conflicting start vs start_date alias (400)', $rRepConflict['status'] === 400, "HTTP {$rRepConflict['status']}");
@@ -801,13 +801,13 @@ try {
     vtest('report.php rejects unsupported category (422)', $rRepBadCat['status'] === 422, "HTTP {$rRepBadCat['status']}");
 
     $rTxBarAll = $httpReq('GET', '/api/transactions_api.php?all=1', $barJar);
-    vtest('transactions_api blocks Barista all=1 bypass (403)', $rTxBarAll['status'] === 403, "HTTP {$rTxBarAll['status']}");
+    vtest('transactions_api allows Barista all=1 parity access (200)', $rTxBarAll['status'] === 200 && ($rTxBarAll['json']['success'] ?? false) === true, "HTTP {$rTxBarAll['status']}");
 
     $rExpBarAll = $httpReq('GET', '/api/export_excel.php?type=sales&all=1', $barJar);
-    vtest('export_excel blocks Barista all=1 sales export (403)', $rExpBarAll['status'] === 403, "HTTP {$rExpBarAll['status']}");
+    vtest('export_excel allows Barista all=1 sales export (200 PK .xlsx)', $rExpBarAll['status'] === 200 && str_starts_with($rExpBarAll['raw'], 'PK'), "HTTP {$rExpBarAll['status']} len=" . strlen($rExpBarAll['raw']));
 
     $rExpBarLong = $httpReq('GET', '/api/export_excel.php?type=sales&start=2026-01-01&end=2026-12-31', $barJar);
-    vtest('export_excel blocks Barista >31-day sales export (403)', $rExpBarLong['status'] === 403, "HTTP {$rExpBarLong['status']}");
+    vtest('export_excel allows Barista >31-day sales export (200 PK .xlsx)', $rExpBarLong['status'] === 200 && str_starts_with($rExpBarLong['raw'], 'PK'), "HTTP {$rExpBarLong['status']} len=" . strlen($rExpBarLong['raw']));
 
     $rExpFiltered = $httpReq('GET', '/api/export_excel.php?type=sales&date=2026-12-12&payment_method=cash&category=drinks', $mgrJar);
     vtest('export_excel supports filtered sales workbook export (200 PK .xlsx)', $rExpFiltered['status'] === 200 && str_starts_with($rExpFiltered['raw'], 'PK'), "HTTP {$rExpFiltered['status']} len=" . strlen($rExpFiltered['raw']));

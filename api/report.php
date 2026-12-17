@@ -10,7 +10,7 @@ require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
 require_once __DIR__ . '/../core/report_analytics.php';
 
-// RBAC: Both Barista and Manager can view operational sales reports; annual & custom ranges are manager-only
+// RBAC: Both Barista and Manager have full unified access to Sales & Analytics reports
 $currentUser = require_role(['barista', 'manager']);
 release_session_lock();
 
@@ -84,9 +84,6 @@ $rawYear = (int) $now->format('Y');
 
 // 1. Specific Year (?range=year&year=YYYY or ?year=YYYY)
 if ($rangeParam === 'year' || ($yearParam !== null && $yearParam !== '' && preg_match('/^\d{4}$/', $yearParam) && !$monthParam)) {
-    if ($userRole !== 'manager') {
-        fail(403, 'Annual strategic analytics are restricted to store managers.');
-    }
     $rawYear = (int) ($yearParam !== null && $yearParam !== '' ? $yearParam : $now->format('Y'));
     if ($rawYear < 2000 || $rawYear > 2100) {
         fail(400, 'Invalid year. Must be between 2000 and 2100.');
@@ -155,9 +152,6 @@ elseif ($rangeParam === 'date' || ($dateParam !== null && $dateParam !== '') || 
 }
 // 5. Custom Range (?range=custom&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD or ?start=...&end=...)
 elseif ($rangeParam === 'custom' || ($startParam && $endParam)) {
-    if ($userRole !== 'manager') {
-        fail(403, 'Custom historical date ranges require manager authorization.');
-    }
     $dtStart   = $parseDate($startParam, $tz);
     $dtEndUser = $parseDate($endParam, $tz);
     if (!$dtStart || !$dtEndUser) {
@@ -208,9 +202,6 @@ else {
         $startDateStr = $dtStart->format('Y-m-d');
         $endDateStr   = $dtEndUser->format('Y-m-d');
     } elseif ($preset === 'year') {
-        if ($userRole !== 'manager') {
-            fail(403, 'Annual strategic analytics are restricted to store managers.');
-        }
         $rawYear      = (int) $now->format('Y');
         $dtStart      = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-01-01', $rawYear), $tz);
         $dtEnd        = $dtStart->modify('+1 year');
@@ -263,20 +254,18 @@ $analyticsV2 = cf_report_build_analytics_v2($pdo, [
 ], $scan);
 
 // -----------------------------------------------------------------------------
-// Available completed sales years (managers only for annual selector)
+// Available completed sales years
 // -----------------------------------------------------------------------------
 $availableYears = [];
-if ($userRole === 'manager') {
-    try {
-        $yrSql = "SELECT DISTINCT {$yearTxExpr} AS yr FROM transactions WHERE status = 'Completed' ORDER BY yr DESC";
-        $yStmt = $pdo->query($yrSql);
-        $availableYears = array_map(static fn($r): int => (int) $r['yr'], $yStmt->fetchAll(PDO::FETCH_ASSOC));
-    } catch (\Throwable $e) {
-        $availableYears = [];
-    }
-    if (empty($availableYears)) {
-        $availableYears = [(int) $now->format('Y')];
-    }
+try {
+    $yrSql = "SELECT DISTINCT {$yearTxExpr} AS yr FROM transactions WHERE status = 'Completed' ORDER BY yr DESC";
+    $yStmt = $pdo->query($yrSql);
+    $availableYears = array_map(static fn($r): int => (int) $r['yr'], $yStmt->fetchAll(PDO::FETCH_ASSOC));
+} catch (\Throwable $e) {
+    $availableYears = [];
+}
+if (empty($availableYears)) {
+    $availableYears = [(int) $now->format('Y')];
 }
 
 // -----------------------------------------------------------------------------

@@ -95,9 +95,6 @@ if ($salesRangeParam !== null) {
         $startParam = $dtM->format('Y-m-d');
         $endParam = $dtM->modify('+1 month -1 day')->format('Y-m-d');
     } elseif ($salesRangeParam === 'year') {
-        if ($userRole !== 'manager') {
-            fail(403, 'Annual sales exports are restricted to store managers.');
-        }
         $yRaw = isset($_GET['year']) && trim((string) $_GET['year']) !== '' ? trim((string) $_GET['year']) : (new DateTimeImmutable('today', $tz))->format('Y');
         $yrInt = as_int($yRaw, 2000, 2100);
         if ($yrInt === null) {
@@ -151,9 +148,6 @@ $periodLabel = '';
 $filenameSuffix = '';
 
 if ($allParam) {
-    if ($typeParam === 'sales' && $userRole !== 'manager') {
-        fail(403, 'Full historical sales exports are restricted to store managers.');
-    }
     $periodLabel = 'All Available Transactions';
     $filenameSuffix = 'All_' . date('Ymd_His');
 } elseif ($startParam !== null && $startParam !== '' || $endParam !== null && $endParam !== '') {
@@ -164,9 +158,6 @@ if ($allParam) {
         fail(422, 'Start date cannot be after end date.');
     }
     $spanDays = (int) (new DateTimeImmutable($startParam, $tz))->diff(new DateTimeImmutable($endParam, $tz))->days + 1;
-    if ($typeParam === 'sales' && $userRole !== 'manager' && $spanDays > 31) {
-        fail(403, 'Annual and multi-month sales exports are restricted to store managers.');
-    }
     $periodLabel = "$startParam to $endParam";
     $filenameSuffix = "{$startParam}_to_{$endParam}";
 } elseif ($dateParam !== null && $dateParam !== '') {

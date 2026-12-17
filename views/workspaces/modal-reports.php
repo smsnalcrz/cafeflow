@@ -8,8 +8,8 @@
           <button type="button" data-range="date">Date</button>
           <button type="button" data-range="7days">7-Day</button>
           <button type="button" data-range="month">Month</button>
-          <button type="button" data-range="year" id="yearlyRangeBtn" data-manager-only="true" hidden>Yearly</button>
-          <button type="button" data-range="custom" id="customRangeBtn" data-manager-only="true" hidden>Custom</button>
+          <button type="button" data-range="year" id="yearlyRangeBtn">Yearly</button>
+          <button type="button" data-range="custom" id="customRangeBtn">Custom</button>
         </div>
       </div>
       <div class="modal-actions">

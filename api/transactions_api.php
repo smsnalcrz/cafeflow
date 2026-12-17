@@ -288,15 +288,9 @@ $strictDate = static function (mixed $val, DateTimeZone $tz): ?DateTimeImmutable
 };
 
 if ($allParam) {
-    if ($userRole !== 'manager') {
-        fail(403, 'Full historical ledger access is restricted to managers.');
-    }
     $where = 'WHERE 1=1' . $mockFilterSql;
     $periodLabel = 'All Available Transactions';
 } elseif ($rangeParam === 'year' || ($yearParam !== null && $yearParam !== '' && !$monthParam && !$dateParam)) {
-    if ($userRole !== 'manager') {
-        fail(403, 'Annual transaction history is restricted to managers.');
-    }
     if ($yearParam !== null && $yearParam !== '') {
         if (!is_string($yearParam) || !preg_match('/^\d{4}$/', $yearParam)) {
             fail(400, 'Invalid year. Must be a 4-digit year between 2000 and 2100.');
@@ -324,9 +318,6 @@ if ($allParam) {
         fail(400, 'Invalid start/end date range.');
     }
     $inclusiveDays = (int) $dtStart->diff($dtEndIn)->days + 1;
-    if ($userRole !== 'manager' && ($rangeParam === 'custom' || $inclusiveDays > 31)) {
-        fail(403, 'Extended custom historical date ranges are restricted to managers.');
-    }
     if ($inclusiveDays > 730) {
         fail(422, 'Custom date range cannot exceed 730 inclusive days.');
     }

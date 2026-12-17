@@ -843,7 +843,7 @@ function cf_report_build_insights(
     string $granularity,
     string $role
 ): array {
-    $isManager = ($role === 'manager');
+    unset($role); // Operational sales insights use one unified standard across roles
     $insights = [];
 
     // 1. Period Comparison Insight
@@ -853,27 +853,17 @@ function cf_report_build_insights(
         $dir = $pct >= 0 ? 'up' : 'down';
         $sev = $pct >= 5 ? 'positive' : ($pct <= -5 ? 'warning' : 'info');
         $elapsedNote = !empty($comparison['matched_elapsed']) ? ' (matched elapsed window)' : '';
-        $msg = $isManager
-            ? sprintf(
-                'Scoped revenue is %s %.2f%% (%s₱%s -> ₱%s) and completed orders moved %s vs %s to %s%s.',
-                $dir,
-                abs($pct),
-                $comparison['revenue'] !== null ? '' : '',
-                number_format((float) $comparison['revenue'], 2),
-                number_format((float) $comparison['current_revenue'], 2),
-                $ordPct !== null ? (($ordPct >= 0 ? '+' : '') . $ordPct . '%') : 'N/A',
-                $comparison['start_date'],
-                $comparison['end_date'],
-                $elapsedNote
-            )
-            : sprintf(
-                'Shift pace is %s %.1f%% compared with %s to %s%s.',
-                $dir,
-                abs($pct),
-                $comparison['start_date'],
-                $comparison['end_date'],
-                $elapsedNote
-            );
+        $msg = sprintf(
+            'Scoped revenue is %s %.2f%% (₱%s -> ₱%s) and completed orders moved %s vs %s to %s%s.',
+            $dir,
+            abs($pct),
+            number_format((float) $comparison['revenue'], 2),
+            number_format((float) $comparison['current_revenue'], 2),
+            $ordPct !== null ? (($ordPct >= 0 ? '+' : '') . $ordPct . '%') : 'N/A',
+            $comparison['start_date'],
+            $comparison['end_date'],
+            $elapsedNote
+        );
         $insights[] = cf_analytics_insight(
             'period_comparison',
             'comparison',
@@ -950,7 +940,7 @@ function cf_report_build_insights(
             'distribution',
             'info',
             true,
-            $isManager ? 'Peak Concentration & Velocity' : 'Peak Shift Window',
+            'Peak Concentration & Velocity',
             $msg,
             [
                 'peak_key'               => $peak['key'],
@@ -984,9 +974,7 @@ function cf_report_build_insights(
             'info',
             true,
             'Basket Size (AOV)',
-            $isManager
-                ? sprintf('Average order value is ₱%s across %d qualifying transactions (%d units sold).', number_format((float) $kpis['aov'], 2), $kpis['orders'], $kpis['units'])
-                : sprintf('Current ticket average is ₱%s across %d completed orders.', number_format((float) $kpis['aov'], 2), $kpis['orders']),
+            sprintf('Average order value is ₱%s across %d qualifying transactions (%d units sold).', number_format((float) $kpis['aov'], 2), $kpis['orders'], $kpis['units']),
             ['aov' => $kpis['aov'], 'orders' => $kpis['orders'], 'units' => $kpis['units']]
         );
     } else {
@@ -1018,7 +1006,7 @@ function cf_report_build_insights(
             'product_mix',
             'info',
             true,
-            $isManager ? 'Top-3 SKU Concentration' : 'Key Prep Items',
+            'Top-3 SKU Concentration',
             sprintf(
                 'Top %d %s (%s) account for %.1f%% of all %d units sold (%.1f%% of item revenue).',
                 count($top3),
@@ -1127,15 +1115,13 @@ function cf_report_build_insights(
         $tenderCue = ((float) ($payments['gcash_pct'] ?? 0.0) >= 30.0)
             ? ' Keep GCash QR display and 10-digit ref verification ready.'
             : '';
-        $actionMsg = $isManager
-            ? sprintf('Prioritize stock replenishment and prep capacity for %s%s.%s', $topNames, $peakCue, $tenderCue)
-            : sprintf('Keep pre-batch ingredients stocked for %s%s.%s', $topNames, $peakCue, $tenderCue);
+        $actionMsg = sprintf('Prioritize stock replenishment and prep capacity for %s%s.%s', $topNames, $peakCue, $tenderCue);
         $insights[] = cf_analytics_insight(
             'prescriptive_action',
             'prescriptive',
             'positive',
             true,
-            $isManager ? 'Recommended Inventory & Prep Focus' : 'Shift Prep Recommendation',
+            'Recommended Inventory & Prep Focus',
             $actionMsg,
             ['top_skus' => array_map(static fn($x) => $x['name'], array_slice($products, 0, 3))],
             null,
