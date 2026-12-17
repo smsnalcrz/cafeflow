@@ -121,6 +121,6 @@
       </div>
     </div>
 
-    <div id="reportBody" class="report-body"></div>
+    <div id="reportBody" class="modal-body report-body"></div>
   </div>
 </div>

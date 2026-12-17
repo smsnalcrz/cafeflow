@@ -110,7 +110,7 @@ window.CafeFlow = window.CafeFlow || {};
     const t = opts.theme || getThemeTokens(canvas.closest('#reportModal'));
 
     const isHourly = granularity === 'hourly';
-    const chartType = isHourly ? 'bar' : 'line';
+    const chartType = 'line';
 
     const labels = series.map(p => p.label || p.key);
     const values = series.map(p => {
@@ -125,38 +125,25 @@ window.CafeFlow = window.CafeFlow || {};
       aov:     { label: 'Average Order Value (₱)', color: t.violet, isCurrency: true }
     }[metric] || { label: 'Revenue (₱)', color: t.caramel, isCurrency: true };
 
-    const barBg = series.map(p => p.status === 'partial' ? withAlpha(metricMeta.color, 0.55) : withAlpha(metricMeta.color, 0.85));
-    const barBorder = series.map(() => metricMeta.color);
-
-    const dataset = isHourly
-      ? {
-          label: metricMeta.label,
-          data: values,
-          backgroundColor: barBg,
-          borderColor: barBorder,
-          borderWidth: 1.5,
-          borderRadius: 6,
-          maxBarThickness: 32
-        }
-      : {
-          label: metricMeta.label,
-          data: values,
-          borderColor: metricMeta.color,
-          backgroundColor: withAlpha(metricMeta.color, 0.14),
-          borderWidth: 2.5,
-          fill: true,
-          tension: 0.15,
-          spanGaps: false,
-          pointRadius: series.map(p => {
-            if (p.status === 'future' || p.status === 'unobserved') return 0;
-            return series.length > 35 ? 2 : (p.status === 'partial' ? 5 : 3.5);
-          }),
-          pointHoverRadius: 6,
-          pointStyle: series.map(p => p.status === 'partial' ? 'rectRot' : 'circle'),
-          pointBackgroundColor: series.map(p => p.status === 'partial' ? t.amber : metricMeta.color),
-          pointBorderColor: t.surfaceCard,
-          pointBorderWidth: 1.5
-        };
+    const dataset = {
+      label: metricMeta.label,
+      data: values,
+      borderColor: metricMeta.color,
+      backgroundColor: withAlpha(metricMeta.color, 0.14),
+      borderWidth: 2.5,
+      fill: true,
+      tension: 0.15,
+      spanGaps: false,
+      pointRadius: series.map(p => {
+        if (p.status === 'future' || p.status === 'unobserved') return 0;
+        return series.length > 35 ? 2 : (p.status === 'partial' ? 5 : 3.5);
+      }),
+      pointHoverRadius: 6,
+      pointStyle: series.map(p => p.status === 'partial' ? 'rectRot' : 'circle'),
+      pointBackgroundColor: series.map(p => p.status === 'partial' ? t.amber : metricMeta.color),
+      pointBorderColor: t.surfaceCard,
+      pointBorderWidth: 1.5
+    };
 
     return new Chart(canvas.getContext('2d'), {
       type: chartType,

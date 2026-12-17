@@ -1730,6 +1730,17 @@
   animation: none;
   border: none;
   background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#reportModal .report-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 20px 28px;
 }
 
 /* ======================================================================
@@ -3526,8 +3537,9 @@
 .report-filter-bar {
   display: flex;
   align-items: center;
-  gap: 10px 18px;
+  gap: 8px 16px;
   flex-wrap: wrap;
+  flex: 0 1 auto;
 }
 .filter-cluster {
   display: inline-flex;

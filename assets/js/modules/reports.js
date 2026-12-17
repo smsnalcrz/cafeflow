@@ -495,7 +495,7 @@ window.CafeFlow = window.CafeFlow || {};
     const granularity = (v2.period && v2.period.granularity) || 'daily';
 
     const card = h('section', { class: 'unified-chart-card' });
-    const granLabel = granularity === 'hourly' ? 'Hourly Bar Trend' : (granularity === 'monthly' ? 'Monthly Trend' : 'Daily Trend');
+    const granLabel = granularity === 'hourly' ? 'Hourly Line Trend' : (granularity === 'monthly' ? 'Monthly Line Trend' : 'Daily Line Trend');
     const toggleGroup = h('div', { class: 'metric-toggle-group', role: 'group', 'aria-label': 'Sales trend metric' },
       ['revenue', 'orders', 'aov'].map(mKey => {
         const label = mKey === 'revenue' ? 'Revenue ₱' : (mKey === 'orders' ? 'Orders' : 'AOV ₱');
