@@ -14,6 +14,7 @@
       </div>
       <div class="modal-actions">
         <button type="button" class="btn ghost small" id="toggleCalBtn">Calendar</button>
+        <button type="button" class="btn ghost small" id="printReportBtn" title="Print Sales Report">Print</button>
         <button type="button" class="btn primary small" id="exportExcelBtn" title="Export executive multi-sheet workbook to Excel (.xlsx)">Export Excel (.xlsx)</button>
         <button type="button" class="close-btn" data-close="reportModal" aria-label="Close">✕</button>
       </div>

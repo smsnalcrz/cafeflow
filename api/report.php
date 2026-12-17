@@ -428,26 +428,24 @@ if ($rangeType === 'year') {
 }
 
 $productPerformance = [];
-if ($rangeType === 'year') {
-    $totalYearItemsRevenue = max(1.0, (float) $scan['revenue']);
-    foreach ($scan['variants'] as $vr) {
-        $grossRev = round($vr['gross_cents'] / 100.0, 2);
-        $allocRev = round($vr['net_cents'] / 100.0, 2);
-        $avgPrice = $vr['row_count'] > 0 ? round($vr['unit_price_sum'] / $vr['row_count'], 2) : 0.0;
-        $productPerformance[] = [
-            'name'              => $vr['name'],
-            'category'          => $vr['category'],
-            'macro_category'    => $vr['macro_category'],
-            'size_code'         => $vr['size_code'],
-            'size_label'        => $vr['size_label'],
-            'size_oz'           => $vr['size_oz'],
-            'qty'               => $vr['qty'],
-            'revenue'           => $grossRev,
-            'allocated_revenue' => $allocRev,
-            'avg_unit_price'    => $avgPrice,
-            'revenue_share_pct' => round(($grossRev / $totalYearItemsRevenue) * 100, 2),
-        ];
-    }
+$totalScopeRevenue = max(1.0, (float) $scan['revenue']);
+foreach ($scan['variants'] as $vr) {
+    $grossRev = round($vr['gross_cents'] / 100.0, 2);
+    $allocRev = round($vr['net_cents'] / 100.0, 2);
+    $avgPrice = $vr['row_count'] > 0 ? round($vr['unit_price_sum'] / $vr['row_count'], 2) : 0.0;
+    $productPerformance[] = [
+        'name'              => $vr['name'],
+        'category'          => $vr['category'],
+        'macro_category'    => $vr['macro_category'],
+        'size_code'         => $vr['size_code'],
+        'size_label'        => $vr['size_label'],
+        'size_oz'           => $vr['size_oz'],
+        'qty'               => $vr['qty'],
+        'revenue'           => $grossRev,
+        'allocated_revenue' => $allocRev,
+        'avg_unit_price'    => $avgPrice,
+        'revenue_share_pct' => round(($grossRev / $totalScopeRevenue) * 100, 2),
+    ];
 }
 
 $totOrders = (int) $scan['orders'];

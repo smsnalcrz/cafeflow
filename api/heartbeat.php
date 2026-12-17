@@ -8,18 +8,15 @@
 require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
 
-header('Content-Type: application/json; charset=utf-8');
 require_method('POST');
 
 $user = current_user(false, false);
 if (!$user) {
-    http_response_code(401);
-    echo json_encode([
+    send_json([
         'success' => false,
         'error'   => 'Session expired or invalid. Please sign in again.',
         'code'    => 'UNAUTHENTICATED'
-    ]);
-    exit;
+    ], 401);
 }
 
 $rawInput = file_get_contents('php://input');
@@ -27,12 +24,10 @@ $data = [];
 if (is_string($rawInput) && trim($rawInput) !== '') {
     $decoded = json_decode($rawInput, true);
     if (!is_array($decoded)) {
-        http_response_code(400);
-        echo json_encode([
+        send_json([
             'success' => false,
             'error'   => 'Invalid JSON payload.'
-        ]);
-        exit;
+        ], 400);
     }
     $data = $decoded;
 }
@@ -40,24 +35,20 @@ if (is_string($rawInput) && trim($rawInput) !== '') {
 // Enforce CSRF token on session heartbeat mutations
 $token = $data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
 if (!is_string($token) || !validate_csrf_token($token)) {
-    http_response_code(403);
-    echo json_encode([
+    send_json([
         'success' => false,
         'error'   => 'Invalid CSRF token.',
         'code'    => 'INVALID_CSRF'
-    ]);
-    exit;
+    ], 403);
 }
 
 $sessId = $_SESSION['audit_tracking_id'] ?? null;
-if (!$sessId) {
-    http_response_code(400);
-    echo json_encode([
-        'success' => false,
-        'error'   => 'No active session found.'
-    ]);
-    exit;
+if (!is_string($sessId) || trim($sessId) === '') {
+    // Recover tracking ID cleanly if an active authenticated session lost it
+    $sessId = bin2hex(random_bytes(32));
+    $_SESSION['audit_tracking_id'] = $sessId;
 }
+release_session_lock();
 
 try {
     $pdo = db();
@@ -102,16 +93,15 @@ try {
         send_json(['success' => false, 'error' => 'Session expired or invalid.', 'code' => 'UNAUTHENTICATED'], 401);
     }
 
-    echo json_encode([
+    send_json([
         'success'        => true,
         'session_id'     => audit_public_session_id($sessId),
         'active_seconds' => (int)($sessInfo['duration_seconds'] ?? 0),
         'server_time'    => date('Y-m-d H:i:s')
     ]);
 } catch (Throwable $e) {
-    http_response_code(500);
-    echo json_encode([
+    send_json([
         'success' => false,
         'error'   => 'Unable to update session heartbeat.'
-    ]);
+    ], 500);
 }

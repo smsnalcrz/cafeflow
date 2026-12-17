@@ -867,6 +867,9 @@ try {
     ], $barCsrf);
     vtest('2fa_api rejects numeric non-string TOTP code cleanly (422, no TypeError)', $r2faType['status'] === 422, "HTTP {$r2faType['status']} {$r2faType['raw']}");
 
+    $rHbOk = $httpReq('POST', '/api/heartbeat.php', $barJar, ['csrf_token' => $barCsrf], $barCsrf);
+    vtest('heartbeat.php returns 200 with session_id and active_seconds', $rHbOk['status'] === 200 && ($rHbOk['json']['success'] ?? false) === true && isset($rHbOk['json']['active_seconds']), "HTTP {$rHbOk['status']} {$rHbOk['raw']}");
+
     $rHbBadJson = $httpReq('POST', '/api/heartbeat.php', $barJar, '{bad-json', $barCsrf);
     vtest('heartbeat.php rejects malformed JSON payload (400)', $rHbBadJson['status'] === 400, "HTTP {$rHbBadJson['status']}");
 

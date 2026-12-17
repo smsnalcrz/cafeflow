@@ -16,6 +16,7 @@
         </div>
       </div>
       <div class="modal-actions">
+        <button type="button" class="btn ghost small" id="printPredictiveBtn" title="Print Predictive Analytics">Print</button>
         <button type="button" class="btn small primary" id="predExportExcelBtn" title="Export Forecast &amp; Demand Models to Excel (.xlsx)">Export Forecast (.xlsx)</button>
         <button type="button" class="btn small ghost" id="predRecalculateBtn" title="Recalculate forecast from latest transactions">Recalculate</button>
         <button type="button" class="close-btn" data-close="predictiveModal" aria-label="Close">✕</button>
@@ -25,7 +26,7 @@
     <!-- Horizon Date Navigation Toolbar -->
     <div class="report-toolbar" id="predToolbar">
       <div class="toolbar-nav">
-        <button type="button" class="btn-step" id="predPrevPeriodBtn" title="Previous period">◀</button>
+        <button type="button" class="btn-step" id="predPrevPeriodBtn" title="Previous period" aria-label="Previous period">&#8249;</button>
 
         <div class="picker-group" id="predDailyPickerGroup">
           <label for="predDatePicker" class="picker-label">Target Date:</label>
@@ -64,7 +65,7 @@
           <span class="pill-range" id="predCustomBadge">Max 365 Days</span>
         </div>
 
-        <button type="button" class="btn-step" id="predNextPeriodBtn" title="Next period">▶</button>
+        <button type="button" class="btn-step" id="predNextPeriodBtn" title="Next period" aria-label="Next period">&#8250;</button>
       </div>
 
       <div class="toolbar-status">

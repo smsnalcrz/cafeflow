@@ -1018,6 +1018,12 @@ window.CafeFlow = window.CafeFlow || {};
       loadPredictiveView();
     });
 
+    const printPredBtn = $('#printPredictiveBtn');
+    if (printPredBtn) printPredBtn.addEventListener('click', () => {
+      delete document.body.dataset.printTarget;
+      window.print();
+    });
+
     const predExportBtn = $('#predExportExcelBtn');
     if (predExportBtn) predExportBtn.addEventListener('click', async () => {
       if (_exportInFlight) return;

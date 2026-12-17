@@ -1951,14 +1951,6 @@
   }
 }
 
-/* Barista dedicated full-width trend card */
-.barista-trend-card {
-  margin-bottom: 16px;
-}
-.barista-trend-card .chart-panel-body {
-  height: 250px;
-}
-
 /* Donut center label overlay */
 .donut-wrap {
   position: relative;

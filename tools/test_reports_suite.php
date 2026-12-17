@@ -191,6 +191,8 @@ $decDate = runSubApi('api/report.php?range=date&date=2026-12-12');
 $decCustom1d = runSubApi('api/report.php?range=custom&start_date=2026-12-12&end_date=2026-12-12');
 reportTest("analytics_v2 present with schema_version=2 on date report",
     isset($decDate['analytics_v2']) && ($decDate['analytics_v2']['schema_version'] ?? 0) === 2 && ($decDate['analytics_v2']['kind'] ?? '') === 'sales_report');
+reportTest("Date report includes non-empty cup-size product_performance breakdown",
+    !empty($decDate['product_performance']) && is_array($decDate['product_performance']));
 reportTest("1-day custom matches equivalent single-date report totals & uses hourly granularity",
     ($decCustom1d['summary']['total'] ?? -1) === ($decDate['summary']['total'] ?? -2)
     && ($decCustom1d['analytics_v2']['period']['granularity'] ?? '') === 'hourly');

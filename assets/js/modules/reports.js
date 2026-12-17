@@ -1064,7 +1064,7 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 6: Product & Cup-Size Variant Table (Yearly / When Available)
+   *  Section 6: Product & Cup-Size Variant Table (All Scopes)
    * ------------------------------------------------------------------ */
   function renderVariantPerformanceSection(body, r) {
     const products = r.product_performance || [];
@@ -1073,10 +1073,11 @@ window.CafeFlow = window.CafeFlow || {};
     let prodSortKey = 'revenue';
     let prodSortDir = 'desc';
     const prodList = products.slice();
+    const periodTag = r.year || r.label || 'Active Period';
 
     const prodWrap = h('section', { class: 'product-perf-table-wrap' },
       h('div', { class: 'tx-section-head', style: 'margin-bottom: 8px;' },
-        h('h3', { text: `Product & Cup-Size Variant Performance (${r.year || selectedYear})` }),
+        h('h3', { text: `Product & Cup-Size Variant Performance (${periodTag})` }),
         h('span', { class: 'drilldown-summary-badge', text: `${products.length} variants tracked` })
       ),
       h('p', { class: 'tx-sec-sub', text: 'Unit volumes and gross/allocated revenue broken down by temperature and cup size. Click headers to sort.' })
@@ -1897,6 +1898,14 @@ window.CafeFlow = window.CafeFlow || {};
         } else {
           exportTransactions(bounds.start, bounds.end);
         }
+      });
+    }
+
+    const printReportBtn = $('#printReportBtn');
+    if (printReportBtn) {
+      printReportBtn.addEventListener('click', () => {
+        delete document.body.dataset.printTarget;
+        window.print();
       });
     }
 

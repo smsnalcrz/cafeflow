@@ -6,7 +6,7 @@
    ====================================================================== */
 @media print {
   body { overflow: visible !important; height: auto !important; background: #fff !important; color: #111 !important; }
-  .topbar, .split, .sheet, .toast, #inventoryModal, #productModal, #managerDashboard, #wasteModal, #accountsModal, #auditModal, #security2faModal, #mobileOrderBar, #manualWasteModal, #cancelOrderModal, #customConfirmModal, #payModal, #gcashModal, .modal-actions, .modal-head, .report-toolbar, #reportToolbar, #predToolbar, .cal-drawer, #reportCalDrawer, .seg, .theme-toggle-wrap, .tx-search-box, .tx-filter-pills, .filter-btn-group, .metric-toggle-group, .unified-trend-controls, .pred-chart-view-seg, .report-filter-bar, .report-reset-filters-btn, .tx-reset-filter-btn, .tx-load-more-wrap, .btn-step, .chart-selector-wrap, .tx-view-btn { display: none !important; }
+  .topbar, .split, .sheet, .toast, #inventoryModal, #productModal, #managerDashboard, #wasteModal, #accountsModal, #auditModal, #security2faModal, #mobileOrderBar, #manualWasteModal, #cancelOrderModal, #customConfirmModal, #payModal, #gcashModal, .modal-actions, .modal-head, .report-toolbar, #reportToolbar, #predToolbar, .cal-drawer, #reportCalDrawer, .seg, .theme-toggle-wrap, .tx-search-box, .tx-filter-pills, .filter-btn-group, .metric-toggle-group, .unified-trend-controls, .pred-chart-view-seg, .report-filter-bar, .report-reset-filters-btn, .tx-reset-filter-btn, .tx-load-more-wrap, .btn-step, .chart-selector-wrap, .tx-view-btn, .report-banner-actions, .report-waste-head .btn, .tx-section-head .btn { display: none !important; }
   body[data-print-target="receipt"] #reportModal,
   body[data-print-target="receipt"] #predictiveModal { display: none !important; }
   #reportModal:not([hidden]), #predictiveModal:not([hidden]), #receiptModal:not([hidden]) { position: static !important; display: block !important; padding: 0 !important; background: transparent !important; height: auto !important; overflow: visible !important; }
@@ -23,10 +23,10 @@
   .report-banner { box-shadow: none !important; border: 1px solid #ddd !important; background: #fdfdfd !important; }
   .report-kpi-grid { grid-template-columns: repeat(3, 1fr) !important; page-break-inside: avoid; gap: 10px !important; }
   .report-kpi-card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
-  .chart-panel, .unified-chart-card, .insights-section-wrap, .top-sellers-card, .breakdown-section-wrap, .report-waste-section, .tx-section, .pred-chart-card, .pred-explain-section, .pred-table-card, .pred-peak-section { page-break-inside: avoid; box-shadow: none !important; border: 1px solid #ddd !important; background: #fff !important; margin-top: 14px !important; }
+  .chart-panel, .unified-chart-card, .insights-section-wrap, .top-sellers-card, .breakdown-section-wrap, .product-perf-table-wrap, .report-waste-section, .tx-section, .pred-chart-card, .pred-explain-section, .pred-table-card, .pred-peak-section { page-break-inside: avoid; box-shadow: none !important; border: 1px solid #ddd !important; background: #fff !important; margin-top: 14px !important; }
   .pay-mix-split-grid, .cf-insights-grid, .pred-kpi-grid, .pred-peak-grid { gap: 10px !important; }
   .cf-insight-card, .pred-kpi-card, .pred-peak-card, .pay-donut-panel, .pay-bar-panel { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; break-inside: avoid; }
-  .tx-table-container { max-height: none !important; overflow: visible !important; border: 1px solid #ddd !important; }
+  .tx-table-container, .product-perf-scroll-box { max-height: none !important; overflow: visible !important; border: 1px solid #ddd !important; }
   .tx-dual-grid { grid-template-columns: 1fr 1fr !important; page-break-inside: avoid; gap: 12px !important; }
   .tx-split-card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; color: #111 !important; page-break-inside: avoid; }
   .tx-split-card-head { background: #f5f5f5 !important; border-bottom: 1px solid #ccc !important; }
