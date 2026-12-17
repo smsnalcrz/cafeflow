@@ -15,6 +15,25 @@ window.CafeFlow = window.CafeFlow || {};
 
   const MAX_CART_LINES = 50;
   const lineCents = l => Math.round(l.price * 100) * l.qty;
+  let pendingCheckoutAttempt = null;
+
+  function buildCheckoutFingerprint(method, items, amountPaid, calc, extra) {
+    return JSON.stringify({
+      payment_method: method,
+      items: items.map(i => ({
+        product_id: i.product_id,
+        quantity: i.quantity,
+        size_code: i.size_code || null,
+        size_label: i.size_label || null,
+        size_oz: i.size_oz || null
+      })),
+      amount_paid: amountPaid !== null && amountPaid !== undefined ? Number(amountPaid) : null,
+      discount_type: calc.discType,
+      discount_id_no: calc.discType === 'senior_pwd' ? calc.seniorId : null,
+      discount_rate: calc.discType === 'custom_percent' ? Number(calc.discRate) : 0,
+      reference_number: extra.reference_number || null
+    });
+  }
 
   function addToCart(p, oz = null, sizeLabel = null, customPrice = null) {
     if (oz && Array.isArray(p.sizes)) {
@@ -415,6 +434,39 @@ window.CafeFlow = window.CafeFlow || {};
     const calc = getCartCalculations();
     if (!validateCartDiscount(calc)) return;
 
+    const items = Array.from(state.cart.values()).map(l => ({
+      product_id: l.id,
+      quantity: l.qty,
+      size_oz: l.oz || null,
+      size_label: l.sizeLabel || null,
+      size_code: l.sizeCode || null
+    }));
+    const fingerprint = buildCheckoutFingerprint(method, items, amountPaid, calc, extra);
+
+    if (!extra.idempotency_key && pendingCheckoutAttempt && pendingCheckoutAttempt.ambiguous && pendingCheckoutAttempt.fingerprint !== fingerprint) {
+      const warnMsg = 'Previous checkout attempt failed ambiguously and may have already succeeded. Retry the original order, or Clear Order after checking the Barista Queue.';
+      if ($('#gcashModal') && !$('#gcashModal').hidden) {
+        setSheetErr($('#gcashModalError'), warnMsg);
+      } else if ($('#payModal') && !$('#payModal').hidden) {
+        setSheetErr($('#payModalError'), warnMsg);
+      }
+      toast(warnMsg, 'error', 5500);
+      if (window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
+        window.CafeFlow.queue.pollQueue();
+      }
+      return;
+    }
+
+    let idempotencyKey = extra.idempotency_key || '';
+    if (!idempotencyKey) {
+      if (pendingCheckoutAttempt && pendingCheckoutAttempt.fingerprint === fingerprint) {
+        idempotencyKey = pendingCheckoutAttempt.key;
+      } else {
+        idempotencyKey = 'cf_ord_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
+        pendingCheckoutAttempt = { key: idempotencyKey, fingerprint, ambiguous: false };
+      }
+    }
+
     state.submitting = true;
     renderCart();
     const cashConfirmBtn = $('#confirmCashPayBtn');
@@ -425,14 +477,6 @@ window.CafeFlow = window.CafeFlow || {};
     if (gcashConfirmBtn) { gcashConfirmBtn.disabled = true; gcashConfirmBtn.textContent = 'Processing…'; }
 
     try {
-      const items = Array.from(state.cart.values()).map(l => ({
-        product_id: l.id,
-        quantity: l.qty,
-        size_oz: l.oz || null,
-        size_label: l.sizeLabel || null,
-        size_code: l.sizeCode || null
-      }));
-      const idempotencyKey = extra.idempotency_key || ('cf_ord_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10));
       const payload = {
         payment_method: method,
         items,
@@ -445,6 +489,7 @@ window.CafeFlow = window.CafeFlow || {};
       };
 
       const res = await api('checkout.php', payload);
+      pendingCheckoutAttempt = null;
       state.cart.clear();
       resetDiscountControls();
       closePayModal();
@@ -466,11 +511,32 @@ window.CafeFlow = window.CafeFlow || {};
         window.CafeFlow.menu.loadMenu();
       }
     } catch (e) {
+      if (pendingCheckoutAttempt && pendingCheckoutAttempt.key === idempotencyKey) {
+        if (e && e.isAmbiguous) {
+          pendingCheckoutAttempt.ambiguous = true;
+          if (window.CafeFlow.queue && window.CafeFlow.queue.pollQueue) {
+            window.CafeFlow.queue.pollQueue();
+          }
+        } else {
+          pendingCheckoutAttempt = null;
+        }
+      }
       toast(e.message, 'error', 4500);
     } finally {
       state.submitting = false;
-      if (cashConfirmBtn) { cashConfirmBtn.disabled = false; cashConfirmBtn.textContent = cashOrigText || 'Confirm Cash & Print Order'; }
-      if (gcashConfirmBtn) { gcashConfirmBtn.disabled = false; gcashConfirmBtn.textContent = gcashOrigText || 'Confirm GCash & Submit Order'; }
+      if (cashConfirmBtn) { cashConfirmBtn.textContent = cashOrigText || 'Confirm Cash & Print Order'; }
+      if (gcashConfirmBtn) { gcashConfirmBtn.textContent = gcashOrigText || 'Confirm GCash & Submit Order'; }
+      if ($('#gcashModal') && !$('#gcashModal').hidden) {
+        syncGcashModalState();
+      } else if (gcashConfirmBtn) {
+        gcashConfirmBtn.disabled = false;
+      }
+      if ($('#payModal') && !$('#payModal').hidden) {
+        const payInp = $('#payTenderedInput');
+        updatePayChange(payInp ? payInp.value : '', getCartCalculations().payable);
+      } else if (cashConfirmBtn) {
+        cashConfirmBtn.disabled = false;
+      }
       renderCart();
     }
   }
@@ -479,6 +545,7 @@ window.CafeFlow = window.CafeFlow || {};
     const clearBtn = $('#clearCart');
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
+        pendingCheckoutAttempt = null;
         state.cart.clear();
         resetDiscountControls();
         renderCart();

@@ -1054,11 +1054,14 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         $isFuture = ($targetDateStr > $todayStr);
         $isToday  = ($targetDateStr === $todayStr);
         $isPast   = ($targetDateStr < $todayStr);
+        $isCutoffFuture = ($targetDateStr > $actualCutoffStr);
+        $isCutoffToday  = ($targetDateStr === $actualCutoffStr) && ($actualCutoffStr === $todayStr);
+        $isCutoffPast   = ($targetDateStr < $actualCutoffStr) || ($targetDateStr === $actualCutoffStr && $actualCutoffStr < $todayStr);
 
         $dailyF = predictive_compute_daily($targetDateStr, $cal, $now);
         $actHourly = ($targetDateStr <= $actualCutoffStr) ? predictive_get_actual_hourly($pdo, $targetDateStr) : [];
         $dayHasActualSales = array_sum(array_column($actHourly, 'sales')) > 0;
-        $showDayActuals = $isPast || $isToday || ($isFuture && $dayHasActualSales);
+        $showDayActuals = $isCutoffPast || $isCutoffToday || ($isCutoffFuture && $dayHasActualSales);
 
         $actProd   = $showDayActuals ? predictive_get_actual_products($pdo, $targetDateStr, $targetDateStr) : null;
         $actIng    = $showDayActuals ? predictive_get_actual_ingredients($pdo, $targetDateStr, $targetDateStr) : null;
@@ -1073,7 +1076,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         $hasActuals = false;
         $maxRecordedHr = !empty($actHourly) ? (int) max(array_keys($actHourly)) : -1;
         $todayHourCutoff = max($curHour, $maxRecordedHr);
-        $useActualRank = ($isPast || ($isFuture && $dayHasActualSales)) && $dayHasActualSales;
+        $useActualRank = ($isCutoffPast || ($isCutoffFuture && $dayHasActualSales)) && $dayHasActualSales;
 
         for ($h = 6; $h <= 22; $h++) {
             $w = $cal['hourly_weights'][$h] ?? 0.02;
@@ -1083,7 +1086,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
 
             $act = null;
             $actOrd = null;
-            if ($isPast || ($isFuture && $dayHasActualSales) || ($isToday && $h <= $todayHourCutoff)) {
+            if ($isCutoffPast || ($isCutoffFuture && $dayHasActualSales) || ($isCutoffToday && $h <= $todayHourCutoff)) {
                 $hasActuals = true;
                 $expectedThroughActuals += $expSales;
                 $row = $actHourly[$h] ?? null;
@@ -1143,7 +1146,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
 
         $totActualSales = $hasActuals ? round($totActualSales, 2) : null;
         $totActualOrders = $hasActuals ? $totActualOrders : null;
-        $expectedToDate = $hasActuals ? round(($isPast || ($isFuture && $dayHasActualSales)) ? $totExpectedSales : $expectedThroughActuals, 2) : null;
+        $expectedToDate = $hasActuals ? round(($isCutoffPast || ($isCutoffFuture && $dayHasActualSales)) ? $totExpectedSales : $expectedThroughActuals, 2) : null;
         $varAmt = ($totActualSales !== null && $expectedToDate !== null) ? round($totActualSales - $expectedToDate, 2) : null;
         $varPct = ($totActualSales !== null && $expectedToDate !== null && $expectedToDate > 0) ? round(($varAmt / $expectedToDate) * 100.0, 1) : null;
 

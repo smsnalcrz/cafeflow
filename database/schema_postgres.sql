@@ -126,6 +126,9 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE INDEX IF NOT EXISTS idx_status_time ON transactions (status, "timestamp");
 CREATE INDEX IF NOT EXISTS idx_time        ON transactions ("timestamp");
 CREATE INDEX IF NOT EXISTS idx_tx_ref      ON transactions (reference_number);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tx_active_ref
+  ON transactions (reference_number)
+  WHERE reference_number IS NOT NULL AND status IN ('Pending', 'Completed');
 CREATE INDEX IF NOT EXISTS idx_cashier     ON transactions (cashier_user_id);
 CREATE INDEX IF NOT EXISTS idx_tx_is_mock  ON transactions (is_mock);
 

@@ -137,13 +137,15 @@ $fixedDiscount = 50.00;
 $discountRateDefensive = $zeroSubtotal > 0 ? round(($fixedDiscount / $zeroSubtotal) * 100, 2) : 0.00;
 reportTest("Discount Math: Defensive zero-subtotal division yields 0.00 without throwing exception", $discountRateDefensive === 0.00);
 
-// 2.5 GCash Reference Validation
-$validGcashRef = 'GCASH-98472918';
-$shortGcashRef = '123';
-$invalidCharGcashRef = 'GCASH<script>';
-reportTest("GCash Validator: Accepts valid alphanumeric reference", (bool) preg_match('/^[A-Za-z0-9\-]+$/', $validGcashRef) && strlen($validGcashRef) >= 6);
-reportTest("GCash Validator: Rejects too short reference (<6 chars)", strlen($shortGcashRef) < 6);
-reportTest("GCash Validator: Rejects special characters/XSS in reference", !preg_match('/^[A-Za-z0-9\-]+$/', $invalidCharGcashRef));
+// 2.5 GCash Reference Validation (Aligned with enforced 10-digit numeric rule)
+$validGcashRef = '0123456789';
+$shortGcashRef = '123456789';
+$invalidCharGcashRef = 'GCASH-984729';
+$xssGcashRef = 'GCASH<script>';
+reportTest("GCash Validator: Accepts valid 10-digit numeric reference (with leading zero)", (bool) preg_match('/^[0-9]{10}$/', $validGcashRef));
+reportTest("GCash Validator: Rejects non-10-digit reference (9 digits)", !preg_match('/^[0-9]{10}$/', $shortGcashRef));
+reportTest("GCash Validator: Rejects alphanumeric/hyphenated reference", !preg_match('/^[0-9]{10}$/', $invalidCharGcashRef));
+reportTest("GCash Validator: Rejects special characters/XSS in reference", !preg_match('/^[0-9]{10}$/', $xssGcashRef));
 
 // =============================================================================
 // SECTION 3: INVENTORY DEDUCTION, BOM RECIPES & REVERSAL SAFETY
@@ -236,12 +238,15 @@ reportTest("Inventory Concurrency: Atomic conditional deduction prevents oversel
     str_contains($checkoutCode, "UPDATE inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE item_id = ? AND current_stock >= ?")
 );
 
-// Task 04 & 31: Idempotency replay and GCash reference concurrency
-reportTest("Idempotency: checkout.php detects and replays existing transaction for duplicate key", 
-    str_contains($checkoutCode, "FROM transactions WHERE idempotency_key = ?")
+// Task 04 & 31: Idempotency replay, payload parity, and GCash reference concurrency
+reportTest("Idempotency: checkout.php detects and replays existing transaction with payload parity", 
+    str_contains($checkoutCode, "FROM transactions WHERE idempotency_key = ?") &&
+    str_contains($checkoutCode, "cf_checkout_payload_matches")
 );
-reportTest("Payment Concurrency: checkout.php enforces GCash reference row lock check", 
-    str_contains($checkoutCode, "SELECT transaction_id FROM transactions WHERE reference_number = ? AND status IN ('Pending', 'Completed') FOR UPDATE")
+reportTest("Payment Concurrency: checkout.php enforces GCash active reference check and DB unique violation 409 mapping", 
+    str_contains($checkoutCode, "WHERE reference_number = ? AND status IN ('Pending', 'Completed')") &&
+    str_contains($checkoutCode, "cf_checkout_has_active_ref_index") &&
+    str_contains($checkoutCode, "db_is_unique_violation")
 );
 
 // Task 04: Zero double-deduction in complete_order.php
@@ -268,7 +273,7 @@ reportTest("Pending Cancellation: Unprepared orders do not incur raw material wa
 
 // Functional DB Test: Transaction life-cycle with idempotency, reservation, snapshot and restoration
 $testKey = 'test_idem_' . bin2hex(random_bytes(8));
-$testRef = 'GCASH-TEST-' . bin2hex(random_bytes(4));
+$testRef = '0' . str_pad((string) random_int(100000000, 999999999), 9, '0', STR_PAD_LEFT);
 
 $sampleItem = $pdo->query("SELECT item_id, current_stock FROM inventory WHERE current_stock > 10 LIMIT 1")->fetch();
 if ($sampleItem && $managerUser) {
@@ -306,7 +311,7 @@ if ($sampleItem && $managerUser) {
                 cashier_user_id, total_amount, amount_paid, change_due,
                 subtotal, tax, discount, discount_type, status,
                 payment_method, reference_number, idempotency_key, stock_deducted
-            ) VALUES (?, 100.00, 100.00, 0.00, 100.00, 0.00, 0.00, 'none', 'Pending', 'GCash', 'DIFF-REF', ?, 1)
+            ) VALUES (?, 100.00, 100.00, 0.00, 100.00, 0.00, 0.00, 'none', 'Pending', 'GCash', '0999888777', ?, 1)
         ");
         $dupInsert->execute([(int)$managerUser['user_id'], $testKey]);
     } catch (PDOException $e) {

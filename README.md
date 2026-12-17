@@ -402,7 +402,7 @@ Public self-registration is permanently disabled. CafeFlow operates strictly as 
 4. If the customer is a Senior Citizen or PWD, select **Senior / PWD (20% Discount)** from the discount dropdown and enter their OSCA / PWD ID or Booklet number.
 5. Tap **Checkout · Cash** or **Checkout · GCash**:
    - For **Cash**: The Cash Tender dialog appears. Enter the amount received (or use quick-cash buttons). The exact change due is calculated automatically.
-   - For **GCash**: Enter the customer's GCash receipt reference number (minimum 6 digits).
+   - For **GCash**: Enter the customer's exact 10-digit numeric GCash receipt reference number.
 6. Tap **Confirm Payment**. The transaction is recorded, an official e-receipt is generated, and the order is instantly pushed to the barista queue.
 
 ### 2. Barista (Order Preparation & Inventory Deduction)

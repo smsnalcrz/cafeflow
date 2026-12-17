@@ -58,6 +58,11 @@ if (!validate_csrf_token($csrf)) {
 
 }
 
+// Release PHP file-session lock early so concurrent requests do not serialize at session_start()
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+
 
 
 $method = $body['payment_method'] ?? null;
@@ -83,32 +88,7 @@ if (array_key_exists('idempotency_key', $body) && $body['idempotency_key'] !== n
     }
 }
 if ($idempotencyKey !== null) {
-    $existingStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, {$tsCol} FROM transactions WHERE idempotency_key = ? LIMIT 1");
-    $existingStmt->execute([$idempotencyKey]);
-    $existingTx = $existingStmt->fetch(PDO::FETCH_ASSOC);
-    if ($existingTx) {
-        $txItemsStmt = $pdo->prepare("SELECT product_id, product_name, quantity, unit_price, size_code, size_label, size_oz FROM transaction_items WHERE transaction_id = ?");
-        $txItemsStmt->execute([(int)$existingTx['transaction_id']]);
-        $txLines = $txItemsStmt->fetchAll(PDO::FETCH_ASSOC);
-
-        send_json([
-            'success'           => true,
-            'transaction_id'    => (int) $existingTx['transaction_id'],
-            'total'             => number_format((float) $existingTx['total_amount'], 2, '.', ''),
-            'amount_paid'       => number_format((float) $existingTx['amount_paid'], 2, '.', ''),
-            'change_due'        => number_format((float) $existingTx['change_due'], 2, '.', ''),
-            'subtotal'          => number_format((float) $existingTx['subtotal'], 2, '.', ''),
-            'tax'               => number_format((float) $existingTx['tax'], 2, '.', ''),
-            'discount'          => number_format((float) $existingTx['discount'], 2, '.', ''),
-            'discount_type'     => $existingTx['discount_type'],
-            'status'            => $existingTx['status'],
-            'payment_method'    => $existingTx['payment_method'],
-            'reference_number'  => $existingTx['reference_number'],
-            'lines'             => $txLines,
-            'idempotent_replay' => true,
-            'message'           => 'Order Sent to Queue (Idempotent Replay)'
-        ]);
-    }
+    // Validated; replay & payload parity check executes after request payload parsing and before stock checks.
 }
 
 
@@ -257,20 +237,7 @@ foreach ($sizePrices as $sp) {
 
 }
 
-// Ensure none of the ordered products are completely out of stock across their configured sizes
-
-foreach ($productRows as $pr) {
-
-    $prId = (int) $pr['product_id'];
-    $pr['sizes'] = $prodSizesList[$prId] ?? [];
-
-    if (evaluate_product_stock_state($pr, $pdo) === 'out') {
-
-        fail(422, "Cannot place order: \"{$pr['name']}\" is out of stock.");
-
-    }
-
-}
+// Catalog price & size resolution completed above; stock availability check deferred until after idempotency replay.
 
 
 
@@ -424,15 +391,7 @@ foreach ($wanted as $item) {
 
 
 
-// Check if raw inventory has sufficient stock before accepting order
-
-$sufficiency = verify_inventory_sufficiency($aggregatedConsumption, $pdo);
-
-if (!$sufficiency['ok']) {
-
-    fail(422, 'Cannot place order: ' . $sufficiency['error']);
-
-}
+// Check if raw inventory has sufficient stock before accepting order (after idempotency check)
 
 
 
@@ -595,14 +554,187 @@ if ($method === 'Cash') {
     fail(422, 'Unsupported payment method.');
 }
 
+/**
+ * Checks whether the DB-level unique index uq_tx_active_ref is present on `transactions`.
+ * When absent (e.g. unmigrated DB or failed migration), callers retain FOR UPDATE locking.
+ */
+function cf_checkout_has_active_ref_index(PDO $pdo): bool
+{
+    try {
+        if (db_is_pgsql($pdo)) {
+            $stmt = $pdo->query("SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'transactions' AND indexname = 'uq_tx_active_ref' LIMIT 1");
+            return (bool) $stmt->fetchColumn();
+        }
+        $stmt = $pdo->query("SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'transactions' AND index_name = 'uq_tx_active_ref' LIMIT 1");
+        return (bool) $stmt->fetchColumn();
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function cf_checkout_normalize_lines(array $lines): array
+{
+    $norm = [];
+    foreach ($lines as $l) {
+        $norm[] = sprintf(
+            '%d:%d:%s:%s:%d',
+            (int) ($l['product_id'] ?? 0),
+            (int) ($l['quantity'] ?? 0),
+            strtolower((string) ($l['size_code'] ?? '')),
+            strtolower((string) ($l['size_label'] ?? '')),
+            (int) ($l['size_oz'] ?? 0)
+        );
+    }
+    sort($norm);
+    return $norm;
+}
+
+function cf_checkout_payload_matches(
+    array $existingTx,
+    array $txLines,
+    array $orderLines,
+    string $method,
+    ?string $referenceNumber,
+    float $amountPaid,
+    string $discountType,
+    float $discountRate,
+    ?string $discountIdNo,
+    float $discount
+): bool {
+    if (($existingTx['payment_method'] ?? '') !== $method) {
+        return false;
+    }
+    if (($existingTx['reference_number'] ?? null) !== $referenceNumber) {
+        return false;
+    }
+    if ($method === 'Cash' && abs((float) ($existingTx['amount_paid'] ?? 0) - $amountPaid) >= 0.005) {
+        return false;
+    }
+    $storedDiscType = strtolower((string) ($existingTx['discount_type'] ?? 'none'));
+    if ($storedDiscType !== $discountType) {
+        return false;
+    }
+    if ($discountType === 'senior_pwd' && ($existingTx['discount_id_no'] ?? null) !== $discountIdNo) {
+        return false;
+    }
+    if ($discountType === 'custom_percent' && abs((float) ($existingTx['discount_rate'] ?? 0) - $discountRate) >= 0.005) {
+        return false;
+    }
+    if ($discountType === 'custom_fixed' && abs((float) ($existingTx['discount'] ?? 0) - $discount) >= 0.005) {
+        return false;
+    }
+    return cf_checkout_normalize_lines($txLines) === cf_checkout_normalize_lines($orderLines);
+}
+
+function cf_checkout_try_idempotent_replay(
+    PDO $pdo,
+    string $tsCol,
+    ?string $idempotencyKey,
+    array $orderLines,
+    string $method,
+    ?string $referenceNumber,
+    float $amountPaid,
+    string $discountType,
+    float $discountRate,
+    ?string $discountIdNo,
+    float $discount
+): void {
+    if ($idempotencyKey === null || $idempotencyKey === '') {
+        return;
+    }
+    $stmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, discount_rate, discount_id_no, status, payment_method, reference_number, {$tsCol} FROM transactions WHERE idempotency_key = ? LIMIT 1");
+    $stmt->execute([$idempotencyKey]);
+    $existingTx = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$existingTx) {
+        return;
+    }
+    $txItemsStmt = $pdo->prepare("SELECT product_id, product_name, quantity, unit_price, size_code, size_label, size_oz FROM transaction_items WHERE transaction_id = ?");
+    $txItemsStmt->execute([(int) $existingTx['transaction_id']]);
+    $txLines = $txItemsStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    if (!cf_checkout_payload_matches($existingTx, $txLines, $orderLines, $method, $referenceNumber, $amountPaid, $discountType, $discountRate, $discountIdNo, $discount)) {
+        fail(409, 'Idempotency key has already been used for a different checkout payload.');
+    }
+
+    send_json([
+        'success'           => true,
+        'transaction_id'    => (int) $existingTx['transaction_id'],
+        'total'             => number_format((float) $existingTx['total_amount'], 2, '.', ''),
+        'amount_paid'       => number_format((float) $existingTx['amount_paid'], 2, '.', ''),
+        'change_due'        => number_format((float) $existingTx['change_due'], 2, '.', ''),
+        'subtotal'          => number_format((float) $existingTx['subtotal'], 2, '.', ''),
+        'tax'               => number_format((float) $existingTx['tax'], 2, '.', ''),
+        'discount'          => number_format((float) $existingTx['discount'], 2, '.', ''),
+        'discount_type'     => $existingTx['discount_type'],
+        'status'            => $existingTx['status'],
+        'payment_method'    => $existingTx['payment_method'],
+        'reference_number'  => $existingTx['reference_number'],
+        'lines'             => $txLines,
+        'idempotent_replay' => true,
+        'message'           => 'Order Sent to Queue (Idempotent Replay)'
+    ]);
+}
+
+cf_checkout_try_idempotent_replay(
+    $pdo,
+    $tsCol,
+    $idempotencyKey,
+    $orderLines,
+    $method,
+    $referenceNumber,
+    $amountPaid,
+    $discountType,
+    $discountRate,
+    $discountIdNo,
+    $discount
+);
+
+// Verify product and raw inventory availability only for non-replay checkouts
+foreach ($productRows as $pr) {
+    $prId = (int) $pr['product_id'];
+    $pr['sizes'] = $prodSizesList[$prId] ?? [];
+    if (evaluate_product_stock_state($pr, $pdo) === 'out') {
+        fail(422, "Cannot place order: \"{$pr['name']}\" is out of stock.");
+    }
+}
+
+$sufficiency = verify_inventory_sufficiency($aggregatedConsumption, $pdo);
+if (!$sufficiency['ok']) {
+    fail(422, 'Cannot place order: ' . $sufficiency['error']);
+}
+
+$hasActiveRefIndex = ($method === 'GCash') ? cf_checkout_has_active_ref_index($pdo) : false;
+
 $pdo->beginTransaction();
 try {
-    // Prevent duplicate GCash reference within recent completed or pending orders with row-level lock
+    // Prevent duplicate GCash reference within active (Pending or Completed) orders.
+    // When DB unique constraint uq_tx_active_ref is verified present, use a non-locking pre-check
+    // to avoid InnoDB gap-lock deadlocks; otherwise retain FOR UPDATE as fallback guard.
     if ($method === 'GCash') {
-        $dupCheck = $pdo->prepare("SELECT transaction_id FROM transactions WHERE reference_number = ? AND status IN ('Pending', 'Completed') FOR UPDATE");
+        $dupSql = $hasActiveRefIndex
+            ? "SELECT transaction_id FROM transactions WHERE reference_number = ? AND status IN ('Pending', 'Completed') LIMIT 1"
+            : "SELECT transaction_id FROM transactions WHERE reference_number = ? AND status IN ('Pending', 'Completed') FOR UPDATE";
+        $dupCheck = $pdo->prepare($dupSql);
         $dupCheck->execute([$referenceNumber]);
         $dupTx = $dupCheck->fetchColumn();
         if ($dupTx) {
+            cf_checkout_try_idempotent_replay(
+                $pdo,
+                $tsCol,
+                $idempotencyKey,
+                $orderLines,
+                $method,
+                $referenceNumber,
+                $amountPaid,
+                $discountType,
+                $discountRate,
+                $discountIdNo,
+                $discount
+            );
             fail(409, "GCash reference number '{$referenceNumber}' has already been recorded for Transaction #{$dupTx}.");
         }
     }
@@ -727,32 +859,28 @@ try {
 
     }
 
-    // Handle concurrent duplicate idempotency key gracefully instead of returning HTTP 500
-    if ($e instanceof PDOException && db_is_unique_violation($e) && $idempotencyKey !== null && $idempotencyKey !== '') {
-        $replayStmt = $pdo->prepare("SELECT transaction_id, total_amount, amount_paid, change_due, subtotal, tax, discount, discount_type, status, payment_method, reference_number, {$tsCol} FROM transactions WHERE idempotency_key = ? LIMIT 1");
-        $replayStmt->execute([$idempotencyKey]);
-        $replayTx = $replayStmt->fetch(PDO::FETCH_ASSOC);
-        if ($replayTx) {
-            $txItemsStmt = $pdo->prepare("SELECT product_id, product_name, quantity, unit_price, size_code, size_label, size_oz FROM transaction_items WHERE transaction_id = ?");
-            $txItemsStmt->execute([(int)$replayTx['transaction_id']]);
-            $txLines = $txItemsStmt->fetchAll(PDO::FETCH_ASSOC);
-            send_json([
-                'success'           => true,
-                'transaction_id'    => (int) $replayTx['transaction_id'],
-                'total'             => number_format((float) $replayTx['total_amount'], 2, '.', ''),
-                'amount_paid'       => number_format((float) $replayTx['amount_paid'], 2, '.', ''),
-                'change_due'        => number_format((float) $replayTx['change_due'], 2, '.', ''),
-                'subtotal'          => number_format((float) $replayTx['subtotal'], 2, '.', ''),
-                'tax'               => number_format((float) $replayTx['tax'], 2, '.', ''),
-                'discount'          => number_format((float) $replayTx['discount'], 2, '.', ''),
-                'discount_type'     => $replayTx['discount_type'],
-                'status'            => $replayTx['status'],
-                'payment_method'    => $replayTx['payment_method'],
-                'reference_number'  => $replayTx['reference_number'],
-                'lines'             => $txLines,
-                'idempotent_replay' => true,
-                'message'           => 'Order Sent to Queue (Idempotent Replay)'
-            ]);
+    // Handle concurrent unique violations cleanly: idempotent replay first, then duplicate active GCash reference
+    if ($e instanceof PDOException && db_is_unique_violation($e)) {
+        cf_checkout_try_idempotent_replay(
+            $pdo,
+            $tsCol,
+            $idempotencyKey,
+            $orderLines,
+            $method,
+            $referenceNumber,
+            $amountPaid,
+            $discountType,
+            $discountRate,
+            $discountIdNo,
+            $discount
+        );
+        if ($method === 'GCash' && $referenceNumber !== null) {
+            $dupStmt = $pdo->prepare("SELECT transaction_id FROM transactions WHERE reference_number = ? AND status IN ('Pending', 'Completed') LIMIT 1");
+            $dupStmt->execute([$referenceNumber]);
+            $dupTx = $dupStmt->fetchColumn();
+            if ($dupTx) {
+                fail(409, "GCash reference number '{$referenceNumber}' has already been recorded for Transaction #{$dupTx}.");
+            }
         }
     }
 

@@ -69,9 +69,12 @@ vtest('CSV formula guard prefixes dangerous =,+,-,@ cells', str_contains($csvLin
 // 2. Resolve HTTP Transport (Apache localhost or Ephemeral php -S with NUL logs)
 // -----------------------------------------------------------------------------
 $proc = null;
+$concProcs = [];
 $baseUrl = '';
 $probeCtx = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 2, 'ignore_errors' => true]]);
-if (@file_get_contents('http://127.0.0.1/cafeflow/api/auth_api.php', false, $probeCtx) !== false) {
+$configuredDbEnv = env_value('DB_NAME');
+$forceEphemeral = ($configuredDbEnv !== null && $configuredDbEnv !== 'cafeflow') || env_value('CF_FORCE_EPHEMERAL_HTTP') === '1';
+if (!$forceEphemeral && @file_get_contents('http://127.0.0.1/cafeflow/api/auth_api.php', false, $probeCtx) !== false) {
     $baseUrl = 'http://127.0.0.1/cafeflow';
 } else {
     $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
@@ -90,7 +93,7 @@ if (@file_get_contents('http://127.0.0.1/cafeflow/api/auth_api.php', false, $pro
         0 => ['file', $nullSink, 'r'],
         1 => ['file', $nullSink, 'w'],
         2 => ['file', $nullSink, 'w'],
-    ], $pipes, $docRoot);
+    ], $pipes, $docRoot, null, ['bypass_shell' => PHP_OS_FAMILY === 'Windows']);
     if (!is_resource($proc)) {
         fwrite(STDERR, "Failed to start ephemeral PHP server\n");
         exit(1);
@@ -120,6 +123,7 @@ $createdTxIds = [];
 $jarDir = sys_get_temp_dir();
 $mgrJar = tempnam($jarDir, 'cf_mgr_');
 $barJar = tempnam($jarDir, 'cf_bar_');
+$bar2Jar = tempnam($jarDir, 'cf_bar2_');
 $anonJar = tempnam($jarDir, 'cf_anon_');
 
 try {
@@ -188,6 +192,18 @@ try {
     ]);
     $barCsrf = (string) ($barLogin['json']['csrf_token'] ?? '');
     vtest('HTTP Setup: Barista session authenticated', $barLogin['status'] === 200 && $barCsrf !== '', "HTTP {$barLogin['status']} {$barLogin['raw']}");
+
+    $bar2Username = "va_bar2_{$suffix}";
+    $insUser->execute(['Validation Barista 2', $bar2Username, "va_bar2_{$suffix}@test.local", $testPassHash, 'barista', 'active']);
+    $bar2Id = (int) db_last_insert_id($pdo, 'users', 'user_id');
+    $createdUserIds[] = $bar2Id;
+    $bar2Login = $httpReq('POST', '/api/auth_api.php', $bar2Jar, [
+        'action'     => 'login',
+        'identifier' => $bar2Username,
+        'password'   => $testPass,
+    ]);
+    $bar2Csrf = (string) ($bar2Login['json']['csrf_token'] ?? '');
+    vtest('HTTP Setup: Second Barista session authenticated', $bar2Login['status'] === 200 && $bar2Csrf !== '', "HTTP {$bar2Login['status']} {$bar2Login['raw']}");
 
     // -------------------------------------------------------------------------
     // 3. POS Checkout, Cancel & GCash 10-Digit Rule
@@ -312,6 +328,249 @@ try {
             'reason'         => 'Validation suite cleanup',
             'is_waste'       => false,
         ], $barCsrf);
+    }
+
+    // Cancelled order frees GCash reference number for reuse
+    $rReuseAfterCancel = $httpReq('POST', '/api/checkout.php', $barJar, [
+        'payment_method'   => 'GCash',
+        'reference_number' => $gcashLeadingZero,
+        'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+    ], $barCsrf);
+    $reuseCancelTxId = (int) ($rReuseAfterCancel['json']['transaction_id'] ?? 0);
+    if ($reuseCancelTxId > 0) $createdTxIds[] = $reuseCancelTxId;
+    vtest('GCash reference reuse succeeds after Pending -> Cancelled (200)', $rReuseAfterCancel['status'] === 200, "HTTP {$rReuseAfterCancel['status']} {$rReuseAfterCancel['raw']}");
+
+    // Completed order blocks duplicate (409), then Voided frees reference for reuse (200)
+    if ($reuseCancelTxId > 0) {
+        $rComp = $httpReq('POST', '/api/complete_order.php', $barJar, ['transaction_id' => $reuseCancelTxId], $barCsrf);
+        vtest('complete_order marks GCash order Completed (200)', $rComp['status'] === 200, "HTTP {$rComp['status']}");
+
+        $rDupCompleted = $httpReq('POST', '/api/checkout.php', $barJar, [
+            'payment_method'   => 'GCash',
+            'reference_number' => $gcashLeadingZero,
+            'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+        ], $barCsrf);
+        vtest('Completed GCash order still blocks duplicate reference (409)', $rDupCompleted['status'] === 409, "HTTP {$rDupCompleted['status']}");
+
+        $rVoid = $httpReq('POST', '/api/cancel_order.php', $barJar, [
+            'transaction_id' => $reuseCancelTxId,
+            'reason'         => 'Validation void reuse check',
+        ], $barCsrf);
+        vtest('cancel_order voids Completed GCash order (200)', $rVoid['status'] === 200, "HTTP {$rVoid['status']}");
+
+        $rReuseAfterVoid = $httpReq('POST', '/api/checkout.php', $barJar, [
+            'payment_method'   => 'GCash',
+            'reference_number' => $gcashLeadingZero,
+            'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+        ], $barCsrf);
+        $reuseVoidTxId = (int) ($rReuseAfterVoid['json']['transaction_id'] ?? 0);
+        if ($reuseVoidTxId > 0) {
+            $createdTxIds[] = $reuseVoidTxId;
+            $httpReq('POST', '/api/cancel_order.php', $barJar, [
+                'transaction_id' => $reuseVoidTxId,
+                'reason'         => 'Validation void cleanup',
+                'is_waste'       => false,
+            ], $barCsrf);
+        }
+        vtest('GCash reference reuse succeeds after Completed -> Voided (200)', $rReuseAfterVoid['status'] === 200, "HTTP {$rReuseAfterVoid['status']} {$rReuseAfterVoid['raw']}");
+    }
+
+    // Idempotent retry & payload mismatch guard (including when stock reaches 0 after original checkout)
+    $idemItemName = "VA Idem Stock {$suffix}";
+    $pdo->prepare("INSERT INTO inventory (name, current_stock, unit_measure, restock_threshold, is_active) VALUES (?, 150.00, 'ml', 10.00, 1)")
+        ->execute([$idemItemName]);
+    $idemItemId = (int) db_last_insert_id($pdo, 'inventory', 'item_id');
+    $createdItemIds[] = $idemItemId;
+
+    $idemProdName = "VA Idem Food {$suffix}";
+    $pdo->prepare("INSERT INTO menu_products (name, category, price, track_stock, has_sizes, linked_inventory_id, deduction_amount) VALUES (?, 'Food', 120.00, 1, 0, ?, 150.00)")
+        ->execute([$idemProdName, $idemItemId]);
+    $idemProdId = (int) db_last_insert_id($pdo, 'menu_products', 'product_id');
+    $createdProdIds[] = $idemProdId;
+    $pdo->prepare("INSERT INTO product_ingredients (product_id, item_id, deduction_amount) VALUES (?, ?, 150.00)")
+        ->execute([$idemProdId, $idemItemId]);
+
+    $idemRef = '0' . str_pad((string) random_int(100000000, 999999999), 9, '0', STR_PAD_LEFT);
+    $idemKey = "va_idem_{$suffix}";
+    $idemPayload = [
+        'payment_method'   => 'GCash',
+        'reference_number' => $idemRef,
+        'idempotency_key'  => $idemKey,
+        'items'            => [['product_id' => $idemProdId, 'quantity' => 1]],
+    ];
+    $rIdem1 = $httpReq('POST', '/api/checkout.php', $barJar, $idemPayload, $barCsrf);
+    $idemTxId = (int) ($rIdem1['json']['transaction_id'] ?? 0);
+    if ($idemTxId > 0) $createdTxIds[] = $idemTxId;
+    $idemStockAfter = (float) $pdo->query("SELECT current_stock FROM inventory WHERE item_id = {$idemItemId}")->fetchColumn();
+    vtest('Idempotency baseline checkout depletes item to 0.00 (200)', $rIdem1['status'] === 200 && abs($idemStockAfter) < 0.001, "HTTP {$rIdem1['status']} stock={$idemStockAfter}");
+
+    $rIdemReplay = $httpReq('POST', '/api/checkout.php', $barJar, $idemPayload, $barCsrf);
+    vtest('Lost-response retry with same idempotency_key replays 200 even at 0 stock', $rIdemReplay['status'] === 200 && ($rIdemReplay['json']['idempotent_replay'] ?? false) === true && (int) ($rIdemReplay['json']['transaction_id'] ?? 0) === $idemTxId, "HTTP {$rIdemReplay['status']} {$rIdemReplay['raw']}");
+
+    $diffRefPayload = $idemPayload;
+    $diffRefPayload['reference_number'] = '0' . str_pad((string) random_int(100000000, 999999999), 9, '0', STR_PAD_LEFT);
+    $rIdemDiffRef = $httpReq('POST', '/api/checkout.php', $barJar, $diffRefPayload, $barCsrf);
+    vtest('Same idempotency_key with different GCash reference rejected (409)', $rIdemDiffRef['status'] === 409, "HTTP {$rIdemDiffRef['status']} {$rIdemDiffRef['raw']}");
+
+    $diffItemsPayload = $idemPayload;
+    $diffItemsPayload['items'] = [['product_id' => $idemProdId, 'quantity' => 2]];
+    $rIdemDiffQty = $httpReq('POST', '/api/checkout.php', $barJar, $diffItemsPayload, $barCsrf);
+    vtest('Same idempotency_key with different item quantity rejected (409)', $rIdemDiffQty['status'] === 409, "HTTP {$rIdemDiffQty['status']} {$rIdemDiffQty['raw']}");
+
+    $diffMethodPayload = [
+        'payment_method'  => 'Cash',
+        'amount_paid'     => 200.00,
+        'idempotency_key' => $idemKey,
+        'items'           => [['product_id' => $idemProdId, 'quantity' => 1]],
+    ];
+    $rIdemDiffMethod = $httpReq('POST', '/api/checkout.php', $barJar, $diffMethodPayload, $barCsrf);
+    vtest('Same idempotency_key with different payment method rejected (409)', $rIdemDiffMethod['status'] === 409, "HTTP {$rIdemDiffMethod['status']} {$rIdemDiffMethod['raw']}");
+
+    // True concurrent HTTP execution across 2 independent worker processes & 2 distinct barista sessions
+    $startWorker = static function () use (&$concProcs): ?string {
+        $sock = @stream_socket_server('tcp://127.0.0.1:0', $e1, $e2);
+        if (!$sock) return null;
+        $addr = stream_socket_get_name($sock, false);
+        fclose($sock);
+        [, $wPort] = explode(':', $addr);
+        $docRoot = realpath(__DIR__ . '/..');
+        $nullSink = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $cmd = escapeshellarg(PHP_BINARY) . ' -S ' . escapeshellarg("127.0.0.1:{$wPort}") . ' -t ' . escapeshellarg($docRoot);
+        $p = proc_open($cmd, [0 => ['file', $nullSink, 'r'], 1 => ['file', $nullSink, 'w'], 2 => ['file', $nullSink, 'w']], $pipes, $docRoot, null, ['bypass_shell' => PHP_OS_FAMILY === 'Windows']);
+        if (!is_resource($p)) return null;
+        $concProcs[] = $p;
+        for ($i = 0; $i < 40; $i++) {
+            $fp = @fsockopen('127.0.0.1', (int) $wPort, $x1, $x2, 0.2);
+            if ($fp) {
+                fclose($fp);
+                return "http://127.0.0.1:{$wPort}";
+            }
+            usleep(50000);
+        }
+        return null;
+    };
+
+    $runMulti = static function (array $reqs): array {
+        $mh = curl_multi_init();
+        $handles = [];
+        foreach ($reqs as $idx => $req) {
+            $ch = curl_init();
+            $headers = ['Accept: application/json', 'Content-Type: application/json', 'X-CSRF-Token: ' . $req['csrf']];
+            curl_setopt_array($ch, [
+                CURLOPT_URL            => $req['url'],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST           => true,
+                CURLOPT_POSTFIELDS     => json_encode($req['body']),
+                CURLOPT_HTTPHEADER     => $headers,
+                CURLOPT_COOKIEJAR      => $req['jar'],
+                CURLOPT_COOKIEFILE     => $req['jar'],
+                CURLOPT_TIMEOUT        => 12,
+                CURLOPT_CONNECTTIMEOUT => 4,
+            ]);
+            curl_multi_add_handle($mh, $ch);
+            $handles[$idx] = $ch;
+        }
+        do {
+            $mrc = curl_multi_exec($mh, $active);
+            if ($active) {
+                curl_multi_select($mh, 0.2);
+            }
+        } while ($active && $mrc === CURLM_OK);
+
+        $results = [];
+        foreach ($handles as $idx => $ch) {
+            $raw = (string) curl_multi_getcontent($ch);
+            $results[$idx] = [
+                'status' => (int) curl_getinfo($ch, CURLINFO_HTTP_CODE),
+                'raw'    => $raw,
+                'json'   => json_decode($raw, true),
+            ];
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+        }
+        curl_multi_close($mh);
+        return $results;
+    };
+
+    $wUrl1 = $startWorker();
+    $wUrl2 = $startWorker();
+    vtest('Concurrency Setup: Two parallel HTTP workers ready', $wUrl1 !== null && $wUrl2 !== null);
+    if ($wUrl1 !== null && $wUrl2 !== null) {
+        // 1. Concurrent identical GCash refs with DIFFERENT idempotency keys
+        $stockBeforeConc = (float) $pdo->query("SELECT current_stock FROM inventory WHERE item_id = {$milkId}")->fetchColumn();
+        $concRefDiff = '0' . str_pad((string) random_int(100000000, 999999999), 9, '0', STR_PAD_LEFT);
+        $resDiff = $runMulti([
+            [
+                'url'  => $wUrl1 . '/api/checkout.php',
+                'jar'  => $barJar,
+                'csrf' => $barCsrf,
+                'body' => [
+                    'payment_method'   => 'GCash',
+                    'reference_number' => $concRefDiff,
+                    'idempotency_key'  => "va_conc_d1_{$suffix}",
+                    'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+                ],
+            ],
+            [
+                'url'  => $wUrl2 . '/api/checkout.php',
+                'jar'  => $bar2Jar,
+                'csrf' => $bar2Csrf,
+                'body' => [
+                    'payment_method'   => 'GCash',
+                    'reference_number' => $concRefDiff,
+                    'idempotency_key'  => "va_conc_d2_{$suffix}",
+                    'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+                ],
+            ],
+        ]);
+        foreach ($resDiff as $rr) {
+            if (!empty($rr['json']['transaction_id'])) {
+                $createdTxIds[] = (int) $rr['json']['transaction_id'];
+            }
+        }
+        $statusesDiff = [$resDiff[0]['status'], $resDiff[1]['status']];
+        sort($statusesDiff);
+        $stockAfterConc = (float) $pdo->query("SELECT current_stock FROM inventory WHERE item_id = {$milkId}")->fetchColumn();
+        $activeCountStmt = $pdo->prepare("SELECT COUNT(*) FROM transactions WHERE reference_number = ? AND status IN ('Pending', 'Completed')");
+        $activeCountStmt->execute([$concRefDiff]);
+        $activeConcCount = (int) $activeCountStmt->fetchColumn();
+        vtest('Concurrent identical GCash ref + different keys yields strictly [200, 409]', $statusesDiff === [200, 409] && $activeConcCount === 1, 'statuses=' . json_encode($statusesDiff) . " active={$activeConcCount}");
+        vtest('Concurrent GCash duplicate rejection deducts inventory once (112.50 for 12oz_hot)', abs(($stockBeforeConc - $stockAfterConc) - 112.5) < 0.001, "delta=" . ($stockBeforeConc - $stockAfterConc));
+
+        // 2. Concurrent identical GCash refs with IDENTICAL idempotency key
+        $stockBeforeSame = (float) $pdo->query("SELECT current_stock FROM inventory WHERE item_id = {$milkId}")->fetchColumn();
+        $concRefSame = '0' . str_pad((string) random_int(100000000, 999999999), 9, '0', STR_PAD_LEFT);
+        $sameKeyConc = "va_conc_same_{$suffix}";
+        $resSame = $runMulti([
+            [
+                'url'  => $wUrl1 . '/api/checkout.php',
+                'jar'  => $barJar,
+                'csrf' => $barCsrf,
+                'body' => [
+                    'payment_method'   => 'GCash',
+                    'reference_number' => $concRefSame,
+                    'idempotency_key'  => $sameKeyConc,
+                    'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+                ],
+            ],
+            [
+                'url'  => $wUrl2 . '/api/checkout.php',
+                'jar'  => $bar2Jar,
+                'csrf' => $bar2Csrf,
+                'body' => [
+                    'payment_method'   => 'GCash',
+                    'reference_number' => $concRefSame,
+                    'idempotency_key'  => $sameKeyConc,
+                    'items'            => [['product_id' => $prodId, 'quantity' => 1, 'size_code' => '12oz_hot']],
+                ],
+            ],
+        ]);
+        $txIdSame1 = (int) ($resSame[0]['json']['transaction_id'] ?? 0);
+        $txIdSame2 = (int) ($resSame[1]['json']['transaction_id'] ?? 0);
+        if ($txIdSame1 > 0) $createdTxIds[] = $txIdSame1;
+        $stockAfterSame = (float) $pdo->query("SELECT current_stock FROM inventory WHERE item_id = {$milkId}")->fetchColumn();
+        vtest('Concurrent identical GCash ref + same idempotency_key both return 200 with same transaction_id', $resSame[0]['status'] === 200 && $resSame[1]['status'] === 200 && $txIdSame1 > 0 && $txIdSame1 === $txIdSame2, "s=[{$resSame[0]['status']},{$resSame[1]['status']}] ids=[{$txIdSame1},{$txIdSame2}]");
+        vtest('Concurrent identical idempotency_key deducts inventory once (112.50 for 12oz_hot)', abs(($stockBeforeSame - $stockAfterSame) - 112.5) < 0.001, "delta=" . ($stockBeforeSame - $stockAfterSame));
     }
 
     // -------------------------------------------------------------------------
@@ -608,8 +867,14 @@ try {
     if (isset($suffix)) {
         $pdo->prepare('DELETE FROM login_attempts WHERE username LIKE ?')->execute(["%{$suffix}%"]);
     }
-    foreach ([$mgrJar, $barJar, $anonJar] as $jar) {
+    foreach ([$mgrJar, $barJar, $bar2Jar, $anonJar] as $jar) {
         if ($jar && file_exists($jar)) @unlink($jar);
+    }
+    foreach ($concProcs as $cp) {
+        if (is_resource($cp)) {
+            @proc_terminate($cp);
+            @proc_close($cp);
+        }
     }
     if (is_resource($proc)) {
         @proc_terminate($proc);
