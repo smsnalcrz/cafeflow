@@ -1270,9 +1270,17 @@ window.CafeFlow = window.CafeFlow || {};
       loadWasteReport();
     });
 
-    // Refresh Button
+    // Refresh & Print Buttons
     const refreshBtn = $('#wasteRefreshBtn');
     if (refreshBtn) refreshBtn.addEventListener('click', () => loadWasteReport());
+
+    const wastePrintBtn = $('#wastePrintBtn');
+    if (wastePrintBtn) {
+      wastePrintBtn.addEventListener('click', () => {
+        delete document.body.dataset.printTarget;
+        window.print();
+      });
+    }
 
     // Manual Waste Entry Open Buttons (Waste Reports modal, Inventory modal, Manager card)
     const manualEntryBtn = $('#wasteManualEntryBtn');

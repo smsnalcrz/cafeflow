@@ -14,16 +14,17 @@
           <button type="button" data-waste-period="yearly">Yearly</button>
         </div>
         <div class="modal-actions">
+          <button type="button" class="btn ghost small" id="wastePrintBtn" title="Print Waste &amp; Loss Report">Print</button>
           <button type="button" class="btn small primary" id="wasteRefreshBtn" title="Refresh waste data">Refresh</button>
           <button type="button" class="btn small ghost" id="wasteManualEntryBtn" title="Log manual waste entry">+ Log Manual Waste</button>
-          <button type="button" class="btn ghost" data-close>Close</button>
+          <button type="button" class="close-btn" data-close="wasteModal" aria-label="Close">✕</button>
         </div>
       </div>
 
       <!-- Waste Contextual Toolbar -->
       <div class="report-toolbar" id="wasteToolbar">
         <div class="toolbar-nav">
-          <button type="button" class="btn-step" id="wastePrevPeriodBtn" title="Previous period">◀</button>
+          <button type="button" class="btn-step" id="wastePrevPeriodBtn" title="Previous period" aria-label="Previous period">&#8249;</button>
 
           <div class="picker-group" id="wasteHourlyPickerGroup" hidden>
             <label for="wasteHourlyDatePicker" class="picker-label">Date:</label>
@@ -60,11 +61,12 @@
             <button type="button" class="btn ghost small" id="wasteJumpThisYearBtn">This Year</button>
           </div>
 
-          <button type="button" class="btn-step" id="wasteNextPeriodBtn" title="Next period">▶</button>
+          <button type="button" class="btn-step" id="wasteNextPeriodBtn" title="Next period" aria-label="Next period">&#8250;</button>
         </div>
 
         <div class="toolbar-status">
           <span class="status-period" id="wasteStatusPeriod">Loading waste audit data...</span>
+          <span class="status-tz">Asia/Manila (PHP ₱)</span>
         </div>
       </div>
 
