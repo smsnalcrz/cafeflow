@@ -39,14 +39,19 @@ echo "======================================================================\n\n
 echo "--- 1. Testing BUG-1 & BUG-4: Report Mock Data Isolation & Summary Splits ---\n";
 
 function runReportApi(string $queryString): array {
+    global $pdo;
+    $mgr = $pdo->query("SELECT user_id, username, full_name FROM users WHERE role = 'manager' AND status = 'active' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $uId = $mgr ? (int) $mgr['user_id'] : 1;
+    $uName = $mgr ? (string) $mgr['username'] : 'manager';
+    $fName = $mgr ? (string) $mgr['full_name'] : 'Manager';
     $code = '
     $_SERVER["REQUEST_METHOD"] = "GET";
     $_SERVER["HTTP_ACCEPT"] = "application/json";
     $_GET = [];
     parse_str("' . addslashes($queryString) . '", $_GET);
     session_start();
-    $_SESSION["user_id"] = 1;
-    $_SESSION["user"] = ["user_id" => 1, "username" => "manager", "role" => "manager", "status" => "active"];
+    $_SESSION["user_id"] = ' . $uId . ';
+    $_SESSION["user"] = ["user_id" => ' . $uId . ', "username" => "' . addslashes($uName) . '", "full_name" => "' . addslashes($fName) . '", "role" => "manager", "status" => "active"];
     require __DIR__ . "/../api/report.php";
     ';
     $tmp = __DIR__ . '/temp_report_test.php';

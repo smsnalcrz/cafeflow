@@ -10,32 +10,47 @@
  */
 require_once __DIR__ . '/../core/db.php';
 require_once __DIR__ . '/../core/auth.php';
+require_once __DIR__ . '/../core/analytics_common.php';
 
 // RBAC: Both Barista and Manager can export sales reports; Predictive is strictly Manager-only
 $currentUser = require_role(['barista', 'manager']);
+$userRole = strtolower(trim((string) ($currentUser['role'] ?? 'barista')));
 require_method('GET');
 
 $pdo = db();
 $tz = new DateTimeZone('Asia/Manila');
 
-foreach (['date', 'start', 'end', 'type', 'mode', 'start_date', 'month', 'year', 'cutoff_date'] as $qp) {
-    if (isset($_GET[$qp]) && !is_string($_GET[$qp])) {
-        fail(400, "Invalid {$qp} parameter.");
-    }
-}
+cf_analytics_validate_scalar_params($_GET, [
+    'date', 'start', 'end', 'start_date', 'end_date',
+    'type', 'mode', 'month', 'year', 'cutoff_date', 'payment_method', 'category',
+], 400);
 
 $dateParam  = isset($_GET['date'])  ? trim($_GET['date'])  : null;
-$startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
-$endParam   = isset($_GET['end'])   ? trim($_GET['end'])   : null;
-$allParam   = !empty($_GET['all']);
 $typeParam  = isset($_GET['type']) && trim($_GET['type']) !== '' ? strtolower(trim($_GET['type'])) : 'sales';
+$allParam   = !empty($_GET['all']);
 
 if (!in_array($typeParam, ['sales', 'predictive', 'inventory'], true)) {
     fail(422, 'Unsupported export type. Supported types are sales, predictive, and inventory.');
 }
 
-if ($typeParam === 'predictive' && strtolower((string)($currentUser['role'] ?? '')) !== 'manager') {
+if ($typeParam === 'predictive' && $userRole !== 'manager') {
     fail(403, 'Access denied: Predictive Machine Learning Analytics exports are restricted to Store Managers.');
+}
+
+if ($typeParam === 'sales') {
+    $startParam = cf_analytics_resolve_alias($_GET, 'start', 'start_date', 400);
+    $endParam   = cf_analytics_resolve_alias($_GET, 'end', 'end_date', 400);
+    $expPay = isset($_GET['payment_method']) && trim($_GET['payment_method']) !== '' ? strtolower(trim($_GET['payment_method'])) : 'all';
+    $expCat = isset($_GET['category']) && trim($_GET['category']) !== '' ? strtolower(trim($_GET['category'])) : 'all';
+    if (!in_array($expPay, ['all', 'cash', 'gcash'], true) || !in_array($expCat, ['all', 'drinks', 'snacks'], true)) {
+        fail(422, 'Unsupported payment_method or category parameter.');
+    }
+    if ($expPay !== 'all' || $expCat !== 'all') {
+        fail(422, 'Filtered sales workbook export by payment_method or category is not supported; clear filters to export the full period.');
+    }
+} else {
+    $startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
+    $endParam   = isset($_GET['end'])   ? trim($_GET['end'])   : null;
 }
 
 function is_valid_iso_date(?string $str): bool {
@@ -87,6 +102,9 @@ $periodLabel = '';
 $filenameSuffix = '';
 
 if ($allParam) {
+    if ($typeParam === 'sales' && $userRole !== 'manager') {
+        fail(403, 'Full historical sales exports are restricted to store managers.');
+    }
     $periodLabel = 'All Available Transactions';
     $filenameSuffix = 'All_' . date('Ymd_His');
 } elseif ($startParam !== null && $startParam !== '' || $endParam !== null && $endParam !== '') {
@@ -95,6 +113,10 @@ if ($allParam) {
     }
     if ($startParam > $endParam) {
         fail(422, 'Start date cannot be after end date.');
+    }
+    $spanDays = (int) (new DateTimeImmutable($startParam, $tz))->diff(new DateTimeImmutable($endParam, $tz))->days + 1;
+    if ($typeParam === 'sales' && $userRole !== 'manager' && $spanDays > 31) {
+        fail(403, 'Annual and multi-month sales exports are restricted to store managers.');
     }
     $periodLabel = "$startParam to $endParam";
     $filenameSuffix = "{$startParam}_to_{$endParam}";
@@ -116,14 +138,29 @@ if ($allParam) {
 }
 
 if ($typeParam === 'predictive') {
-    if (isset($_GET['mode']) && trim($_GET['mode']) !== '' && !in_array(strtolower(trim($_GET['mode'])), ['daily', '7days', 'month', 'year'], true)) {
-        fail(422, 'Unsupported predictive mode. Choose daily, 7days, month, or year.');
+    $pm = isset($_GET['mode']) ? strtolower(trim($_GET['mode'])) : '';
+    if ($pm !== '' && !in_array($pm, ['daily', '7days', 'month', 'year', 'custom'], true)) {
+        fail(422, 'Unsupported predictive mode. Choose daily, 7days, month, year, or custom.');
     }
     if (isset($_GET['cutoff_date']) && trim($_GET['cutoff_date']) !== '' && !is_valid_iso_date(trim($_GET['cutoff_date']))) {
         fail(422, 'Invalid cutoff_date parameter. Use YYYY-MM-DD.');
     }
     if (isset($_GET['start_date']) && trim($_GET['start_date']) !== '' && !is_valid_iso_date(trim($_GET['start_date']))) {
         fail(422, 'Invalid start_date parameter. Use YYYY-MM-DD.');
+    }
+    if (isset($_GET['end_date']) && trim($_GET['end_date']) !== '' && !is_valid_iso_date(trim($_GET['end_date']))) {
+        fail(422, 'Invalid end_date parameter. Use YYYY-MM-DD.');
+    }
+    if ($pm === 'custom') {
+        $sdP = trim((string) ($_GET['start_date'] ?? ''));
+        $edP = trim((string) ($_GET['end_date'] ?? ''));
+        if (!is_valid_iso_date($sdP) || !is_valid_iso_date($edP) || $sdP > $edP) {
+            fail(422, 'Valid start_date and end_date are required for custom predictive export.');
+        }
+        $pSpan = (int) (new DateTimeImmutable($sdP, $tz))->diff(new DateTimeImmutable($edP, $tz))->days + 1;
+        if ($pSpan > 365) {
+            fail(422, 'Custom predictive export cannot exceed 365 inclusive days.');
+        }
     }
     if (isset($_GET['month']) && trim($_GET['month']) !== '' && cf_valid_iso_month(trim($_GET['month']), 2000, 2100) === null) {
         fail(422, 'Invalid month parameter. Use YYYY-MM.');
@@ -168,7 +205,7 @@ if (class_exists('ZipArchive')) {
             cafeflow_export_inventory_xlsx($pdo, $tempFile);
         } elseif ($typeParam === 'predictive') {
             $predMode = strtolower(trim((string) ($_GET['mode'] ?? '')));
-            if (!in_array($predMode, ['daily', '7days', 'month', 'year'], true)) {
+            if (!in_array($predMode, ['daily', '7days', 'month', 'year', 'custom'], true)) {
                 if (!empty($_GET['date']) && !$startParam) {
                     $predMode = 'daily';
                 } elseif ($startParam && $endParam) {

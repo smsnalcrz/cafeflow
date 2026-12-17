@@ -203,6 +203,63 @@ $defDayRep = predictive_generate_report($pdo, 'daily', ['date' => '2026-12-13', 
 assertTest("Defense Day (2026-12-13) with as_of='2026-12-12' produces Expected > 0 and Actual === NULL",
     $defDayRep['success'] === true && $defDayRep['sales_forecast']['expected_sales'] > 0 && $defDayRep['sales_forecast']['actual_sales'] === null);
 
+// 11. Analytics v2, Custom Horizon, Factor Trace & Category Projection Scoping
+echo PHP_EOL . "11. Testing Analytics v2, Custom Horizon & Factor Reconciliation..." . PHP_EOL;
+$v2Day = $defDayRep['analytics_v2'] ?? [];
+$v27Day = $sevenDay['analytics_v2'] ?? [];
+$v2Year = $yearRep['analytics_v2'] ?? [];
+
+assertTest("analytics_v2 schema_version === 2 & kind === 'forecast' on daily",
+    ($v2Day['schema_version'] ?? 0) === 2 && ($v2Day['kind'] ?? '') === 'forecast');
+assertTest("Factor trace reconciles to expected_sales with zero discrepancy on daily & 7days",
+    abs((float) ($v2Day['model']['factors']['reconciliation_delta_php'] ?? 999)) < 0.01
+    && abs((float) ($v27Day['model']['factors']['reconciliation_delta_php'] ?? 999)) < 0.01);
+assertTest("Error band (+/- daily RMSE) enabled strictly on daily granularity (omitted on hourly & monthly)",
+    ($v2Day['model']['band']['available'] ?? true) === false
+    && ($v27Day['model']['band']['available'] ?? false) === true
+    && ($v2Year['model']['band']['available'] ?? true) === false);
+
+$custom100 = predictive_generate_report($pdo, 'custom', ['start_date' => '2026-09-01', 'end_date' => '2026-12-15', 'as_of' => '2026-12-12']);
+assertTest("Custom 106-day horizon uses monthly granularity with zero trace delta",
+    ($custom100['analytics_v2']['period']['granularity'] ?? '') === 'monthly'
+    && abs((float) ($custom100['analytics_v2']['model']['factors']['reconciliation_delta_php'] ?? 999)) < 0.01);
+
+$custom365 = predictive_generate_report($pdo, 'custom', ['start_date' => '2026-01-01', 'end_date' => '2026-12-31', 'as_of' => '2026-12-12']);
+assertTest("Custom 365-day inclusive ceiling accepted cleanly",
+    ($custom365['success'] ?? false) === true && ($custom365['period']['days_count'] ?? 0) === 365);
+
+$custom366Rejected = false;
+try {
+    predictive_generate_report($pdo, 'custom', ['start_date' => '2026-01-01', 'end_date' => '2027-01-01', 'as_of' => '2026-12-12']);
+} catch (InvalidArgumentException $e) {
+    $custom366Rejected = true;
+}
+assertTest("Custom > 365 inclusive days (366) rejected cleanly", $custom366Rejected);
+
+$custAll = predictive_generate_report($pdo, 'custom', ['start_date' => '2026-12-01', 'end_date' => '2026-12-14', 'as_of' => '2026-12-12', 'category' => 'all']);
+$custDrinks = predictive_generate_report($pdo, 'custom', ['start_date' => '2026-12-01', 'end_date' => '2026-12-14', 'as_of' => '2026-12-12', 'category' => 'drinks']);
+$custSnacks = predictive_generate_report($pdo, 'custom', ['start_date' => '2026-12-01', 'end_date' => '2026-12-14', 'as_of' => '2026-12-12', 'category' => 'snacks']);
+assertTest("Category projection filter keeps total sales forecast invariant",
+    $custDrinks['sales_forecast']['expected_sales'] === $custAll['sales_forecast']['expected_sales']
+    && $custSnacks['sales_forecast']['expected_sales'] === $custAll['sales_forecast']['expected_sales']);
+
+$drkMat = [];
+foreach ($custDrinks['analytics_v2']['materials']['items'] ?? [] as $m) $drkMat[$m['item_id']] = $m['expected_amount'];
+$snkMat = [];
+foreach ($custSnacks['analytics_v2']['materials']['items'] ?? [] as $m) $snkMat[$m['item_id']] = $m['expected_amount'];
+$catMatExact = true;
+foreach ($custAll['materials_consumed']['items'] ?? [] as $m) {
+    if (abs($m['expected_amount'] - (($drkMat[$m['item_id']] ?? 0.0) + ($snkMat[$m['item_id']] ?? 0.0))) > 0.02) {
+        $catMatExact = false;
+        break;
+    }
+}
+assertTest("Category ingredient burn (Drinks + Snacks) reconciles to full-menu total", $catMatExact);
+
+$varsAnalytics = file_exists(__DIR__ . '/../assets/js/core/analytics.js') ? (string) file_get_contents(__DIR__ . '/../assets/js/core/analytics.js') : '';
+assertTest("Shared analytics.js contains spanGaps: false and afterDraw cutoff divider",
+    str_contains($varsAnalytics, 'spanGaps: false') && str_contains($varsAnalytics, 'afterDraw'));
+
 // Summary
 echo PHP_EOL . "======================================================================" . PHP_EOL;
 echo " Predictive Test Results: $passedTests / $totalTests Passed (" . round(($passedTests / $totalTests) * 100, 1) . "%)" . PHP_EOL;

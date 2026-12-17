@@ -183,6 +183,52 @@ reportTest("print.css has sales & waste kpi print rules", str_contains($printCss
 reportTest("print.css does NOT reference theme-toggle-btn", !str_contains($printCss, 'theme-toggle-btn'));
 
 // -----------------------------------------------------------------------------
+// 5. Analytics v2, Granularity, Scoped Attribution & Barista RBAC Tests
+// -----------------------------------------------------------------------------
+echo "\n--- 5. Testing Unified Sales Analytics v2 & Filter Scope ---\n";
+
+$decDate = runSubApi('api/report.php?range=date&date=2026-12-12');
+$decCustom1d = runSubApi('api/report.php?range=custom&start_date=2026-12-12&end_date=2026-12-12');
+reportTest("analytics_v2 present with schema_version=2 on date report",
+    isset($decDate['analytics_v2']) && ($decDate['analytics_v2']['schema_version'] ?? 0) === 2 && ($decDate['analytics_v2']['kind'] ?? '') === 'sales_report');
+reportTest("1-day custom matches equivalent single-date report totals & uses hourly granularity",
+    ($decCustom1d['summary']['total'] ?? -1) === ($decDate['summary']['total'] ?? -2)
+    && ($decCustom1d['analytics_v2']['period']['granularity'] ?? '') === 'hourly');
+
+$decCustomAll = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12&payment_method=all&category=all');
+$decCustomDrinks = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12&category=drinks');
+$decCustomSnacks = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12&category=snacks');
+$decCustomCash = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12&payment_method=cash');
+$decCustomGcash = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12&payment_method=gcash');
+
+$allRev = (float) ($decCustomAll['analytics_v2']['kpis']['revenue'] ?? 0.0);
+$drkRev = (float) ($decCustomDrinks['analytics_v2']['kpis']['revenue'] ?? 0.0);
+$snkRev = (float) ($decCustomSnacks['analytics_v2']['kpis']['revenue'] ?? 0.0);
+$cshRev = (float) ($decCustomCash['analytics_v2']['kpis']['revenue'] ?? 0.0);
+$gcsRev = (float) ($decCustomGcash['analytics_v2']['kpis']['revenue'] ?? 0.0);
+
+reportTest("2-90 day custom uses daily granularity (12 buckets) with non-zero series sum matching KPI revenue",
+    ($decCustomAll['analytics_v2']['period']['granularity'] ?? '') === 'daily'
+    && count($decCustomAll['analytics_v2']['series'] ?? []) === 12
+    && count($decCustomAll['by_day'] ?? []) > 0
+    && abs($allRev - array_sum(array_map(static fn($pt) => (float) ($pt['revenue'] ?? 0.0), $decCustomAll['analytics_v2']['series'] ?? []))) < 0.01);
+reportTest("Drinks + Snacks allocated net revenue reconciles exactly to All total",
+    abs($allRev - ($drkRev + $snkRev)) < 0.01);
+reportTest("Cash + GCash revenue reconciles to All total",
+    abs($allRev - ($cshRev + $gcsRev)) < 0.01);
+reportTest("91+ day custom & year reports use monthly granularity & non-zero monthly breakdown",
+    ($yearRep['analytics_v2']['period']['granularity'] ?? '') === 'monthly'
+    && abs((float) ($yearRep['summary']['total'] ?? 0.0) - array_sum(array_column($yearRep['monthly_breakdown'] ?? [], 'total'))) < 0.01);
+
+// Barista RBAC blocks strategic annual & expanded custom access, keeps operational access
+$barToday = runSubApi('api/report.php?range=today', 'barista');
+$barYear = runSubApi('api/report.php?range=year&year=2026', 'barista');
+$barCustom = runSubApi('api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-12', 'barista');
+reportTest("Barista operational today report permitted", ($barToday['success'] ?? false) === true);
+reportTest("Barista annual report blocked server-side", ($barYear['success'] ?? true) === false);
+reportTest("Barista custom historical range blocked server-side", ($barCustom['success'] ?? true) === false);
+
+// -----------------------------------------------------------------------------
 // Summary
 // -----------------------------------------------------------------------------
 echo "\n======================================================================\n";

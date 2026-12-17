@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/recipe_engine.php';
+require_once __DIR__ . '/predictive_v2.php';
 
 /**
  * 1. Model Calibration: Multi-Seasonal Decomposition & Walk-Forward Validation
@@ -423,6 +424,7 @@ function predictive_calibrate_model(PDO $pdo, ?string $cutoffDate = null): array
         'has_yoy_data'          => count(array_filter($yearsSeenMap, fn($_, $y) => $y < (int) substr($effectiveCutoff, 0, 4), ARRAY_FILTER_USE_BOTH)) > 0,
         'available_years'       => $availableYears,
         'observation_cutoff'    => $effectiveCutoff,
+        'first_tx_date'         => $rawHistoricalDays[0]['tx_date'],
         'latest_tx_date'        => $rawHistoricalDays[$nDaysRaw - 1]['tx_date'],
         'eval_metrics'           => [
             'mae'          => $evalMae,
@@ -452,18 +454,33 @@ function predictive_compute_daily(
 
     $daysDelta = (int) $refDay->diff($dt)->format('%r%a');
     $daysDeltaClamped = max(-60, min(120, $daysDelta));
-    $trendAdjustedBase = max(250.0, $cal['grand_daily_mean'] + ($cal['trend_slope_daily'] * $daysDeltaClamped));
+    $baselineMean = (float) $cal['grand_daily_mean'];
+    $trendAdjustedBase = max(250.0, $baselineMean + ($cal['trend_slope_daily'] * $daysDeltaClamped));
 
     $dowFactor = $cal['dow_factors'][$dow] ?? 1.0;
     $moyFactor = $cal['moy_factors'][$moy] ?? 1.0;
     $paydayFactor = $isPayday ? $cal['payday_lift'] : 1.0;
     $openRatio = $applyOperatingRatio ? ($cal['monthly_open_ratios'][$moy] ?? $cal['operating_ratio'] ?? 1.0) : 1.0;
 
-    $predSales = $trendAdjustedBase * $dowFactor * $moyFactor * $paydayFactor * $openRatio;
-    $predSales = round(max(200.0, $predSales), 2);
+    $s1 = $trendAdjustedBase;
+    $s2 = $s1 * $dowFactor;
+    $s3 = $s2 * $moyFactor;
+    $s4 = $s3 * $paydayFactor;
+    $s5 = $s4 * $openRatio;
 
-    $dowAov = ($isWeekend ? $cal['grand_aov'] * 1.08 : $cal['grand_aov'] * 0.96);
+    $predSales = round(max(200.0, $s5), 2);
+
+    $dowAovMultiplier = $isWeekend ? 1.08 : 0.96;
+    $dowAov = $cal['grand_aov'] * $dowAovMultiplier;
     $predOrders = max(1, (int) round($predSales / max(80.0, $dowAov)));
+
+    $bAmt = round($baselineMean, 2);
+    $tContrib = round($s1 - $baselineMean, 2);
+    $dContrib = round($s2 - $s1, 2);
+    $mContrib = round($s3 - $s2, 2);
+    $pContrib = round($s4 - $s3, 2);
+    $oContrib = round($s5 - $s4, 2);
+    $frContrib = round($predSales - ($bAmt + $tContrib + $dContrib + $mContrib + $pContrib + $oContrib), 2);
 
     return [
         'date'             => $dateStr,
@@ -477,6 +494,22 @@ function predictive_compute_daily(
         'projected_sales'  => $predSales,
         'projected_orders' => $predOrders,
         'expected_aov'     => round($predSales / max(1, $predOrders), 2),
+        'factor_trace'     => [
+            'baseline_amount'                => $bAmt,
+            'trend_contribution'             => $tContrib,
+            'dow_contribution'               => $dContrib,
+            'moy_contribution'               => $mContrib,
+            'payday_contribution'            => $pContrib,
+            'operating_ratio_contribution'   => $oContrib,
+            'floor_rounding_reconciliation'  => $frContrib,
+            'days_delta_clamped'             => $daysDeltaClamped,
+            'dow_factor'                     => $dowFactor,
+            'moy_factor'                     => $moyFactor,
+            'payday_factor'                  => $paydayFactor,
+            'open_ratio'                     => $openRatio,
+            'dow_aov'                        => round($dowAov, 2),
+            'dow_aov_multiplier'             => $dowAovMultiplier,
+        ],
     ];
 }
 
@@ -686,6 +719,7 @@ function predictive_compute_products_and_materials(
     $expectedTotalUnits = max(1, (int) round($projectedOrders * $cal['basket_ratio']));
     $topProducts = [];
     $rawConsumptionMap = [];
+    $rawConsumptionByCat = ['drinks' => [], 'snacks' => []];
 
     // Fetch active inventory items for stock evaluation
     $invStmt = $pdo->query("SELECT item_id, name, current_stock, unit_measure, restock_threshold FROM inventory WHERE is_active = 1");
@@ -737,6 +771,7 @@ function predictive_compute_products_and_materials(
             'product_id'       => $pId,
             'name'             => $p['name'],
             'category'         => $p['category'],
+            'macro_category'   => cf_analytics_macro_category($p['category'] ?? ''),
             'unit_price'       => (float) $p['price'],
             'expected_units'   => $expUnits,
             'expected_revenue' => $expRev,
@@ -756,8 +791,9 @@ function predictive_compute_products_and_materials(
 
             $sizeMix = $prodSizeMixMap[$pId] ?? [];
             $totSizeQty = array_sum(array_column($sizeMix, 'qty'));
+            $pMacro = cf_analytics_macro_category($p['category'] ?? '');
 
-            $accumulateDeductions = static function (array $deductions) use (&$rawConsumptionMap): void {
+            $accumulateDeductions = static function (array $deductions) use (&$rawConsumptionMap, &$rawConsumptionByCat, $pMacro): void {
                 foreach ($deductions as $rd) {
                     $itemId = (int) $rd['item_id'];
                     if (!isset($rawConsumptionMap[$itemId])) {
@@ -768,7 +804,9 @@ function predictive_compute_products_and_materials(
                             'expected_amount' => 0.0,
                         ];
                     }
-                    $rawConsumptionMap[$itemId]['expected_amount'] += (float) $rd['amount'];
+                    $amt = (float) $rd['amount'];
+                    $rawConsumptionMap[$itemId]['expected_amount'] += $amt;
+                    $rawConsumptionByCat[$pMacro][$itemId] = ($rawConsumptionByCat[$pMacro][$itemId] ?? 0.0) + $amt;
                 }
             };
 
@@ -860,17 +898,25 @@ function predictive_compute_products_and_materials(
             $totStrawsPcs += (int) round($expAmt);
         }
 
+        $dRawCat = (float) ($rawConsumptionByCat['drinks'][$itemId] ?? 0.0);
+        $sRawCat = (float) ($rawConsumptionByCat['snacks'][$itemId] ?? 0.0);
+        $catCents = cf_analytics_allocate_cents((int) round($expAmt * 100), ['drinks' => $dRawCat, 'snacks' => $sRawCat]);
+
         $materialsList[] = [
-            'item_id'             => $itemId,
-            'name'                => $mat['name'],
-            'unit_measure'        => $unit,
-            'expected_amount'     => $expAmt,
-            'actual_amount'       => $actAmt !== null ? round($actAmt, 2) : null,
-            'current_stock'       => $currentStock,
-            'daily_burn_rate'     => $dailyBurn,
-            'days_until_stockout' => $daysUntilStockout,
-            'status'              => $status,
-            'status_class'        => $statusClass,
+            'item_id'              => $itemId,
+            'name'                 => $mat['name'],
+            'unit_measure'         => $unit,
+            'expected_amount'      => $expAmt,
+            'expected_by_category' => [
+                'drinks' => round(($catCents['drinks'] ?? 0) / 100.0, 2),
+                'snacks' => round(($catCents['snacks'] ?? 0) / 100.0, 2),
+            ],
+            'actual_amount'        => $actAmt !== null ? round($actAmt, 2) : null,
+            'current_stock'        => $currentStock,
+            'daily_burn_rate'      => $dailyBurn,
+            'days_until_stockout'  => $daysUntilStockout,
+            'status'               => $status,
+            'status_class'         => $statusClass,
         ];
     }
 
@@ -1041,9 +1087,329 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
     $dtAsOf = $rawAsOf !== '' ? DateTimeImmutable::createFromFormat('!Y-m-d', $rawAsOf, $tz) : false;
     $cutoffDate = ($dtAsOf && $dtAsOf->format('Y-m-d') === $rawAsOf) ? $rawAsOf : $now->format('Y-m-d');
 
+    $catFilter = strtolower(trim((string) ($params['category'] ?? 'all')));
+    if (!in_array($catFilter, ['all', 'drinks', 'snacks'], true)) {
+        $catFilter = 'all';
+    }
+
     $cal = predictive_calibrate_model($pdo, $cutoffDate);
     $actualCutoffStr    = $cutoffDate;
     $actualCutoffMonth  = substr($actualCutoffStr, 0, 7);
+    $firstTxDate        = (string) ($cal['first_tx_date'] ?? $actualCutoffStr);
+
+    // -------------------------------------------------------------
+    // CUSTOM HORIZON (1..365 inclusive days)
+    // -------------------------------------------------------------
+    if ($mode === 'custom') {
+        $rawStart = trim((string) ($params['start_date'] ?? $params['start'] ?? ''));
+        $rawEnd = trim((string) ($params['end_date'] ?? $params['end'] ?? ''));
+        $dtStart = cf_analytics_parse_iso_date($rawStart, $tz);
+        $dtEnd = cf_analytics_parse_iso_date($rawEnd, $tz);
+        if (!$dtStart || !$dtEnd) {
+            throw new InvalidArgumentException('Valid start_date and end_date (YYYY-MM-DD) are required for custom forecast mode.');
+        }
+        if ($dtEnd < $dtStart) {
+            throw new InvalidArgumentException('end_date cannot be before start_date.');
+        }
+        $daysCount = (int) $dtStart->diff($dtEnd)->days + 1;
+        if ($daysCount > 365) {
+            throw new InvalidArgumentException('Custom forecast horizon cannot exceed 365 inclusive days.');
+        }
+
+        if ($daysCount === 1) {
+            $singleRep = predictive_generate_report($pdo, 'daily', array_merge($params, [
+                'date'     => $dtStart->format('Y-m-d'),
+                'category' => $catFilter,
+            ]));
+            $singleRep['mode'] = 'custom';
+            $singleRep['period']['label'] = $dtStart->format('l, F j, Y') . ' (Custom 1-Day Forecast)';
+            return $singleRep;
+        }
+
+        $startDateStr = $dtStart->format('Y-m-d');
+        $endDateStr = $dtEnd->format('Y-m-d');
+        $actDailyMap = ($startDateStr <= $actualCutoffStr) ? predictive_get_actual_daily_map($pdo, $startDateStr, min($endDateStr, $actualCutoffStr)) : [];
+        $actProd = ($startDateStr <= $actualCutoffStr) ? predictive_get_actual_products($pdo, $startDateStr, min($endDateStr, $actualCutoffStr)) : null;
+        $actIng = ($startDateStr <= $actualCutoffStr) ? predictive_get_actual_ingredients($pdo, $startDateStr, min($endDateStr, $actualCutoffStr)) : null;
+
+        $dailyTraces = [];
+        $totExpectedSales = 0.0;
+        $totExpectedOrders = 0;
+        $expectedThroughActuals = 0.0;
+        $totActualSales = 0.0;
+        $totActualOrders = 0;
+        $hasActuals = false;
+        $peakDayObj = null;
+
+        if ($daysCount <= 90) {
+            $chartPoints = [];
+            $seriesV2 = [];
+            for ($i = 0; $i < $daysCount; $i++) {
+                $dCur = $dtStart->modify("+$i day");
+                $dStr = $dCur->format('Y-m-d');
+                $f = predictive_compute_daily($dStr, $cal, $now, true);
+                $dailyTraces[] = $f;
+
+                $totExpectedSales += $f['projected_sales'];
+                $totExpectedOrders += $f['projected_orders'];
+
+                $act = null;
+                $actOrd = null;
+                $isClosed = false;
+                $basis = $dStr <= $actualCutoffStr ? 'retrospective_in_sample' : 'out_of_sample';
+                $expCompRev = null;
+                $expCompOrd = null;
+                $unavailReason = null;
+
+                if ($dStr > $actualCutoffStr) {
+                    $status = 'future';
+                    $unavailReason = 'Future date beyond observation cutoff.';
+                } elseif ($dStr < $firstTxDate) {
+                    $status = 'unobserved';
+                    $unavailReason = 'Date precedes earliest recorded store transaction.';
+                } elseif ($dStr === $todayStr && $todayStr === $actualCutoffStr) {
+                    $status = 'partial';
+                    $hasActuals = true;
+                    $expectedThroughActuals += $f['projected_sales'];
+                    $row = $actDailyMap[$dStr] ?? null;
+                    $act = $row ? (float) $row['sales'] : 0.0;
+                    $actOrd = $row ? (int) $row['orders'] : 0;
+                    $totActualSales += $act;
+                    $totActualOrders += $actOrd;
+                    $unavailReason = 'Current day is still in progress; full-day forecast cannot be subtracted from partial-day actuals.';
+                } else {
+                    $status = 'observed';
+                    $hasActuals = true;
+                    $expectedThroughActuals += $f['projected_sales'];
+                    $row = $actDailyMap[$dStr] ?? null;
+                    $act = $row ? (float) $row['sales'] : 0.0;
+                    $actOrd = $row ? (int) $row['orders'] : 0;
+                    $isClosed = ($act === 0.0 && $actOrd === 0);
+                    $totActualSales += $act;
+                    $totActualOrders += $actOrd;
+                    $expCompRev = $f['projected_sales'];
+                    $expCompOrd = $f['projected_orders'];
+                }
+
+                $chartPoints[] = [
+                    'label'           => $dCur->format('M j'),
+                    'date'            => $dStr,
+                    'day_name'        => $dCur->format('l'),
+                    'expected'        => $f['projected_sales'],
+                    'actual'          => $act,
+                    'expected_orders' => $f['projected_orders'],
+                    'actual_orders'   => $actOrd,
+                    'is_closed'       => $isClosed,
+                ];
+                $seriesV2[] = [
+                    'key'                         => $dStr,
+                    'label'                       => $dCur->format('M j'),
+                    'actual_revenue'              => $act,
+                    'expected_revenue'            => $f['projected_sales'],
+                    'actual_orders'               => $actOrd,
+                    'expected_orders'             => $f['projected_orders'],
+                    'expected_comparable_revenue' => $expCompRev,
+                    'expected_comparable_orders'  => $expCompOrd,
+                    'variance_unavailable_reason' => $unavailReason,
+                    'is_closed'                   => $isClosed,
+                    'status'                      => $status,
+                    'forecast_basis'              => $basis,
+                ];
+
+                if ($peakDayObj === null || $f['projected_sales'] > $peakDayObj['expected_sales']) {
+                    $peakDayObj = [
+                        'date'           => $dStr,
+                        'day_name'       => $dCur->format('l'),
+                        'label'          => $dCur->format('l, M j'),
+                        'expected_sales' => $f['projected_sales'],
+                        'actual_sales'   => $act,
+                    ];
+                }
+            }
+            $granularity = 'daily';
+            $peakMonthObj = predictive_compute_strongest_month($cal, (int) $dtStart->format('Y'), $tz);
+        } else {
+            // 91..365 days: aggregate daily predictions into monthly buckets
+            $chartPoints = [];
+            $seriesV2 = [];
+            $curM = DateTimeImmutable::createFromFormat('!Y-m-d', $dtStart->format('Y-m-01'), $tz);
+            $endM = DateTimeImmutable::createFromFormat('!Y-m-d', $dtEnd->format('Y-m-01'), $tz);
+            $multiYear = ($dtStart->format('Y') !== $dtEnd->format('Y'));
+            $peakMonthObj = null;
+
+            while ($curM <= $endM) {
+                $mStr = $curM->format('Y-m');
+                $calFirst = $curM->format('Y-m-01');
+                $calLast = $curM->format('Y-m-t');
+                $sliceStart = max($calFirst, $startDateStr);
+                $sliceEnd = min($calLast, $endDateStr);
+                $isClipped = ($sliceStart > $calFirst) || ($sliceEnd < $calLast);
+
+                $dLoop = new DateTimeImmutable($sliceStart, $tz);
+                $dLoopEnd = new DateTimeImmutable($sliceEnd, $tz);
+                $mExpSales = 0.0;
+                $mExpOrders = 0;
+                $mActSales = 0.0;
+                $mActOrders = 0;
+                $mCompExpSales = 0.0;
+                $mCompExpOrders = 0;
+                $mObsDays = 0;
+                $mFutureDays = 0;
+                $mPartialDays = 0;
+                $mSliceDays = 0;
+
+                while ($dLoop <= $dLoopEnd) {
+                    $mSliceDays++;
+                    $dStr = $dLoop->format('Y-m-d');
+                    $f = predictive_compute_daily($dStr, $cal, $now, true);
+                    $dailyTraces[] = $f;
+                    $mExpSales += $f['projected_sales'];
+                    $mExpOrders += $f['projected_orders'];
+
+                    if ($peakDayObj === null || $f['projected_sales'] > $peakDayObj['expected_sales']) {
+                        $peakDayObj = [
+                            'date'           => $dStr,
+                            'day_name'       => $dLoop->format('l'),
+                            'label'          => $dLoop->format('l, M j'),
+                            'expected_sales' => $f['projected_sales'],
+                            'actual_sales'   => $dStr <= $actualCutoffStr ? ((float) ($actDailyMap[$dStr]['sales'] ?? 0.0)) : null,
+                        ];
+                    }
+
+                    if ($dStr > $actualCutoffStr) {
+                        $mFutureDays++;
+                    } elseif ($dStr < $firstTxDate) {
+                        // precedes history
+                    } elseif ($dStr === $todayStr && $todayStr === $actualCutoffStr) {
+                        $mPartialDays++;
+                        $hasActuals = true;
+                        $row = $actDailyMap[$dStr] ?? null;
+                        $mActSales += $row ? (float) $row['sales'] : 0.0;
+                        $mActOrders += $row ? (int) $row['orders'] : 0;
+                    } else {
+                        $mObsDays++;
+                        $hasActuals = true;
+                        $row = $actDailyMap[$dStr] ?? null;
+                        $mActSales += $row ? (float) $row['sales'] : 0.0;
+                        $mActOrders += $row ? (int) $row['orders'] : 0;
+                        $mCompExpSales += $f['projected_sales'];
+                        $mCompExpOrders += $f['projected_orders'];
+                    }
+
+                    $dLoop = $dLoop->modify('+1 day');
+                }
+
+                $mExpSales = round($mExpSales, 2);
+                $totExpectedSales += $mExpSales;
+                $totExpectedOrders += $mExpOrders;
+                if ($mObsDays > 0) {
+                    $expectedThroughActuals += $mCompExpSales;
+                    $totActualSales += $mActSales;
+                    $totActualOrders += $mActOrders;
+                }
+
+                $status = ($mFutureDays === $mSliceDays) ? 'future' : (($mObsDays === 0 && $mPartialDays === 0) ? 'unobserved' : (($isClipped || $mFutureDays > 0 || $mPartialDays > 0) ? 'partial' : 'observed'));
+                $actOut = ($mObsDays > 0 || $mPartialDays > 0) ? round($mActSales, 2) : null;
+                $actOrdOut = ($mObsDays > 0 || $mPartialDays > 0) ? $mActOrders : null;
+                $compRevOut = $mObsDays > 0 ? round($mCompExpSales, 2) : null;
+                $compOrdOut = $mObsDays > 0 ? $mCompExpOrders : null;
+                $lbl = $multiYear ? $curM->format('M Y') : $curM->format('M');
+
+                $chartPoints[] = [
+                    'label'           => $lbl,
+                    'month'           => $mStr,
+                    'month_name'      => $curM->format('F'),
+                    'expected'        => $mExpSales,
+                    'actual'          => $actOut,
+                    'expected_orders' => $mExpOrders,
+                    'actual_orders'   => $actOrdOut,
+                    'days_in_month'   => $mSliceDays,
+                ];
+                $seriesV2[] = [
+                    'key'                         => $mStr,
+                    'label'                       => $lbl,
+                    'actual_revenue'              => $actOut,
+                    'expected_revenue'            => $mExpSales,
+                    'actual_orders'               => $actOrdOut,
+                    'expected_orders'             => $mExpOrders,
+                    'expected_comparable_revenue' => $compRevOut,
+                    'expected_comparable_orders'  => $compOrdOut,
+                    'variance_unavailable_reason' => $compRevOut === null ? ($status === 'future' ? 'Future month beyond observation cutoff.' : 'No completed historical days in this month slice.') : null,
+                    'is_clipped'                  => $isClipped,
+                    'observed_days_in_bucket'     => $mObsDays,
+                    'status'                      => $status,
+                    'forecast_basis'              => ($mFutureDays === 0) ? 'retrospective_in_sample' : (($mObsDays > 0) ? 'mixed_retrospective_and_out_of_sample' : 'out_of_sample'),
+                ];
+
+                if ($peakMonthObj === null || $mExpSales > $peakMonthObj['expected_sales']) {
+                    $peakMonthObj = [
+                        'month'          => $mStr,
+                        'month_name'     => $curM->format('F'),
+                        'expected_sales' => $mExpSales,
+                        'actual_sales'   => $actOut,
+                    ];
+                }
+                $curM = $curM->modify('+1 month');
+            }
+            $granularity = 'monthly';
+        }
+
+        $totExpectedSales = round($totExpectedSales, 2);
+        $totActualSales = $hasActuals ? round($totActualSales, 2) : null;
+        $totActualOrders = $hasActuals ? $totActualOrders : null;
+        $expectedToDate = $hasActuals ? round($expectedThroughActuals, 2) : null;
+        $varAmt = ($totActualSales !== null && $expectedToDate !== null) ? round($totActualSales - $expectedToDate, 2) : null;
+        $varPct = ($totActualSales !== null && $expectedToDate !== null && $expectedToDate > 0) ? round(($varAmt / $expectedToDate) * 100.0, 1) : null;
+
+        $prodMat = predictive_compute_products_and_materials($pdo, $totExpectedOrders, $cal, $daysCount, $actProd, $actIng);
+        $expAovC = round($totExpectedSales / max(1, $totExpectedOrders), 2);
+        $midMonth = (int) $dtStart->modify('+' . intdiv($daysCount, 2) . ' days')->format('n');
+
+        $out = predictive_append_compat_aliases([
+            'success'      => true,
+            'mode'         => 'custom',
+            'generated_at' => $now->format('Y-m-d H:i:s'),
+            'period'       => [
+                'start_date' => $startDateStr,
+                'end_date'   => $endDateStr,
+                'label'      => $dtStart->format('M j, Y') . ' – ' . $dtEnd->format('M j, Y') . " ({$daysCount}-Day Custom Horizon)",
+                'days_count' => $daysCount,
+            ],
+            'sales_forecast' => [
+                'expected_sales'   => $totExpectedSales,
+                'expected_to_date' => $expectedToDate,
+                'expected_orders'  => $totExpectedOrders,
+                'expected_aov'     => $expAovC,
+                'actual_sales'     => $totActualSales,
+                'actual_orders'    => $totActualOrders,
+                'variance_amount'  => $varAmt,
+                'variance_pct'     => $varPct,
+                'chart_points'     => $chartPoints,
+            ],
+            'peak_demand' => [
+                'peak_hour'  => predictive_compute_dynamic_peak_hour($totExpectedSales / $daysCount, $totExpectedOrders / $daysCount, $cal['hourly_weights'], $expAovC),
+                'peak_day'   => $peakDayObj,
+                'peak_month' => $peakMonthObj,
+            ],
+            'products_sold'      => $prodMat['products_sold'],
+            'materials_consumed' => $prodMat['materials_consumed'],
+            'model_evaluation'   => array_merge($cal['eval_metrics'], [
+                'algorithm'             => 'Multi-Seasonal Decomposition & Linear Trend Regression',
+                'training_days'         => $cal['training_days'],
+                'grand_daily_mean'      => round($cal['grand_daily_mean'], 2),
+                'grand_aov'             => round($cal['grand_aov'], 2),
+                'payday_lift_pct'       => $cal['payday_lift_pct'],
+                'weekend_surge_pct'     => $cal['weekend_surge_pct'],
+                'has_full_year_history' => $cal['has_full_year_history'],
+                'has_yoy_data'          => $cal['has_yoy_data'],
+                'available_years'       => $cal['available_years'],
+                'observation_cutoff'    => $cal['observation_cutoff'],
+            ]),
+            'season_info'        => predictive_classify_season($midMonth),
+        ]);
+        $out['analytics_v2'] = predictive_v2_build_payload($out, $cal, $dailyTraces, $seriesV2, $granularity, $catFilter, $todayStr);
+        return $out;
+    }
 
     // -------------------------------------------------------------
     // DAILY HORIZON
@@ -1068,6 +1434,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
 
         // Chart points (Hourly 6:00 to 22:00)
         $chartPoints = [];
+        $seriesV2 = [];
         $hourlyRanking = [];
         $totExpectedSales = $dailyF['projected_sales'];
         $expectedThroughActuals = 0.0;
@@ -1106,6 +1473,32 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 'actual'          => $act,
                 'expected_orders' => $expOrders,
                 'actual_orders'   => $actOrd,
+            ];
+
+            $hStatus = ($targetDateStr > $actualCutoffStr && !$dayHasActualSales)
+                ? 'future'
+                : ($targetDateStr < $firstTxDate
+                    ? 'unobserved'
+                    : ($isCutoffToday && $h === $curHour ? 'partial' : (($isCutoffToday && $h > $todayHourCutoff) ? 'future' : 'observed')));
+            $hCompExpRev = ($act !== null && $hStatus === 'observed') ? $expSales : null;
+            $hCompExpOrd = ($actOrd !== null && $hStatus === 'observed') ? $expOrders : null;
+            $hReason = $hStatus === 'partial'
+                ? 'Current hour is still in progress.'
+                : ($hStatus === 'future' ? 'Future hour beyond observation cutoff.' : ($hStatus === 'unobserved' ? 'Date precedes earliest recorded transaction.' : null));
+
+            $seriesV2[] = [
+                'key'                         => sprintf('%02d:00', $h),
+                'label'                       => $hrLabel,
+                'hour'                        => $h,
+                'actual_revenue'              => ($hStatus === 'future' || $hStatus === 'unobserved') ? null : $act,
+                'expected_revenue'            => $expSales,
+                'actual_orders'               => ($hStatus === 'future' || $hStatus === 'unobserved') ? null : $actOrd,
+                'expected_orders'             => $expOrders,
+                'expected_comparable_revenue' => $hCompExpRev,
+                'expected_comparable_orders'  => $hCompExpOrd,
+                'variance_unavailable_reason' => $hReason,
+                'status'                      => $hStatus,
+                'forecast_basis'              => ($targetDateStr <= $actualCutoffStr) ? 'retrospective_in_sample' : 'out_of_sample',
             ];
 
             $rankVal = $useActualRank ? (float) $act : $expSales;
@@ -1150,7 +1543,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         $varAmt = ($totActualSales !== null && $expectedToDate !== null) ? round($totActualSales - $expectedToDate, 2) : null;
         $varPct = ($totActualSales !== null && $expectedToDate !== null && $expectedToDate > 0) ? round(($varAmt / $expectedToDate) * 100.0, 1) : null;
 
-        return predictive_append_compat_aliases([
+        $dailyOut = predictive_append_compat_aliases([
             'success'      => true,
             'mode'         => 'daily',
             'generated_at' => $now->format('Y-m-d H:i:s'),
@@ -1207,6 +1600,8 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             ]),
             'season_info'         => predictive_classify_season((int)$dtTarget->format('n')),
         ]);
+        $dailyOut['analytics_v2'] = predictive_v2_build_payload($dailyOut, $cal, [$dailyF], $seriesV2, 'hourly', $catFilter, $todayStr);
+        return $dailyOut;
     }
 
     // -------------------------------------------------------------
@@ -1223,6 +1618,8 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         $actIng  = ($startDateStr <= $actualCutoffStr) ? predictive_get_actual_ingredients($pdo, $startDateStr, min($endDateStr, $actualCutoffStr)) : null;
 
         $chartPoints = [];
+        $seriesV2 = [];
+        $dailyTraces = [];
         $dailyRanking = [];
         $totExpectedSales = 0.0;
         $expectedThroughActuals = 0.0;
@@ -1237,6 +1634,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             $dCur = $dtStart->modify("+$i day");
             $dStr = $dCur->format('Y-m-d');
             $f = predictive_compute_daily($dStr, $cal, $now, true);
+            $dailyTraces[] = $f;
 
             $totExpectedSales += $f['projected_sales'];
             $totExpectedOrders += $f['projected_orders'];
@@ -1244,6 +1642,13 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             $act = null;
             $actOrd = null;
             $isClosed = false;
+            $v2Status = 'future';
+            $v2ActRev = null;
+            $v2ActOrd = null;
+            $v2CompRev = null;
+            $v2CompOrd = null;
+            $v2Unavail = 'Future date beyond observation cutoff.';
+
             if ($dStr <= $actualCutoffStr) {
                 $hasActuals = true;
                 $expectedThroughActuals += $f['projected_sales'];
@@ -1253,6 +1658,23 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 $isClosed = ($dStr !== $todayStr && $act === 0.0 && $actOrd === 0);
                 $totActualSales += $act;
                 $totActualOrders += $actOrd;
+
+                if ($dStr < $firstTxDate) {
+                    $v2Status = 'unobserved';
+                    $v2Unavail = 'Date precedes earliest recorded store transaction.';
+                } elseif ($dStr === $todayStr && $todayStr === $actualCutoffStr) {
+                    $v2Status = 'partial';
+                    $v2ActRev = $act;
+                    $v2ActOrd = $actOrd;
+                    $v2Unavail = 'Current day is still in progress; full-day forecast cannot be subtracted from partial-day actuals.';
+                } else {
+                    $v2Status = 'observed';
+                    $v2ActRev = $act;
+                    $v2ActOrd = $actOrd;
+                    $v2CompRev = $f['projected_sales'];
+                    $v2CompOrd = $f['projected_orders'];
+                    $v2Unavail = null;
+                }
             }
 
             $chartPoints[] = [
@@ -1264,6 +1686,20 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 'expected_orders' => $f['projected_orders'],
                 'actual_orders'   => $actOrd,
                 'is_closed'       => $isClosed,
+            ];
+            $seriesV2[] = [
+                'key'                         => $dStr,
+                'label'                       => $dCur->format('D, M j'),
+                'actual_revenue'              => $v2ActRev,
+                'expected_revenue'            => $f['projected_sales'],
+                'actual_orders'               => $v2ActOrd,
+                'expected_orders'             => $f['projected_orders'],
+                'expected_comparable_revenue' => $v2CompRev,
+                'expected_comparable_orders'  => $v2CompOrd,
+                'variance_unavailable_reason' => $v2Unavail,
+                'is_closed'                   => $isClosed,
+                'status'                      => $v2Status,
+                'forecast_basis'              => ($dStr <= $actualCutoffStr) ? 'retrospective_in_sample' : 'out_of_sample',
             ];
 
             $dailyRanking[] = [
@@ -1304,7 +1740,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         );
 
         $expAov7 = round($totExpectedSales / max(1, $totExpectedOrders), 2);
-        return predictive_append_compat_aliases([
+        $out7 = predictive_append_compat_aliases([
             'success'      => true,
             'mode'         => '7days',
             'generated_at' => $now->format('Y-m-d H:i:s'),
@@ -1346,6 +1782,8 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             ]),
             'season_info'         => predictive_classify_season((int)$dtStart->format('n')),
         ]);
+        $out7['analytics_v2'] = predictive_v2_build_payload($out7, $cal, $dailyTraces, $seriesV2, 'daily', $catFilter, $todayStr);
+        return $out7;
     }
 
     // -------------------------------------------------------------
@@ -1364,6 +1802,8 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         $actIng  = ($startDateStr <= $actualCutoffStr) ? predictive_get_actual_ingredients($pdo, $startDateStr, min($endDateStr, $actualCutoffStr)) : null;
 
         $chartPoints = [];
+        $seriesV2 = [];
+        $dailyTraces = [];
         $dailyRanking = [];
         $totExpectedSales = 0.0;
         $expectedThroughActuals = 0.0;
@@ -1378,6 +1818,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             $dStr = sprintf('%s-%02d', $monthParam, $d);
             $dCur = new DateTimeImmutable($dStr, $tz);
             $f = predictive_compute_daily($dStr, $cal, $now, true);
+            $dailyTraces[] = $f;
 
             $totExpectedSales += $f['projected_sales'];
             $totExpectedOrders += $f['projected_orders'];
@@ -1385,6 +1826,13 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             $act = null;
             $actOrd = null;
             $isClosed = false;
+            $v2Status = 'future';
+            $v2ActRev = null;
+            $v2ActOrd = null;
+            $v2CompRev = null;
+            $v2CompOrd = null;
+            $v2Unavail = 'Future date beyond observation cutoff.';
+
             if ($dStr <= $actualCutoffStr) {
                 $hasActuals = true;
                 $expectedThroughActuals += $f['projected_sales'];
@@ -1394,6 +1842,23 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 $isClosed = ($dStr !== $todayStr && $act === 0.0 && $actOrd === 0);
                 $totActualSales += $act;
                 $totActualOrders += $actOrd;
+
+                if ($dStr < $firstTxDate) {
+                    $v2Status = 'unobserved';
+                    $v2Unavail = 'Date precedes earliest recorded store transaction.';
+                } elseif ($dStr === $todayStr && $todayStr === $actualCutoffStr) {
+                    $v2Status = 'partial';
+                    $v2ActRev = $act;
+                    $v2ActOrd = $actOrd;
+                    $v2Unavail = 'Current day is still in progress; full-day forecast cannot be subtracted from partial-day actuals.';
+                } else {
+                    $v2Status = 'observed';
+                    $v2ActRev = $act;
+                    $v2ActOrd = $actOrd;
+                    $v2CompRev = $f['projected_sales'];
+                    $v2CompOrd = $f['projected_orders'];
+                    $v2Unavail = null;
+                }
             }
 
             $chartPoints[] = [
@@ -1406,6 +1871,20 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
                 'expected_orders' => $f['projected_orders'],
                 'actual_orders'   => $actOrd,
                 'is_closed'       => $isClosed,
+            ];
+            $seriesV2[] = [
+                'key'                         => $dStr,
+                'label'                       => sprintf('%s %d', $dCur->format('M'), $d),
+                'actual_revenue'              => $v2ActRev,
+                'expected_revenue'            => $f['projected_sales'],
+                'actual_orders'               => $v2ActOrd,
+                'expected_orders'             => $f['projected_orders'],
+                'expected_comparable_revenue' => $v2CompRev,
+                'expected_comparable_orders'  => $v2CompOrd,
+                'variance_unavailable_reason' => $v2Unavail,
+                'is_closed'                   => $isClosed,
+                'status'                      => $v2Status,
+                'forecast_basis'              => ($dStr <= $actualCutoffStr) ? 'retrospective_in_sample' : 'out_of_sample',
             ];
 
             $dailyRanking[] = [
@@ -1446,7 +1925,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         );
 
         $expAovM = round($totExpectedSales / max(1, $totExpectedOrders), 2);
-        return predictive_append_compat_aliases([
+        $outM = predictive_append_compat_aliases([
             'success'      => true,
             'mode'         => 'month',
             'generated_at' => $now->format('Y-m-d H:i:s'),
@@ -1493,6 +1972,8 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             ]),
             'season_info'         => predictive_classify_season((int)$dtMonth->format('n')),
         ]);
+        $outM['analytics_v2'] = predictive_v2_build_payload($outM, $cal, $dailyTraces, $seriesV2, 'daily', $catFilter, $todayStr);
+        return $outM;
     }
 
     // -------------------------------------------------------------
@@ -1512,6 +1993,8 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
     $actIng      = ($yearStartStr <= $actualCutoffStr) ? predictive_get_actual_ingredients($pdo, $yearStartStr, $effectiveYearEnd) : null;
 
     $chartPoints = [];
+    $seriesV2 = [];
+    $dailyTraces = [];
     $monthlyRanking = [];
     $totExpectedSales = 0.0;
     $expectedThroughActuals = 0.0;
@@ -1533,13 +2016,31 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         $mExpSales = 0.0;
         $mExpSalesToDate = 0.0;
         $mExpOrders = 0;
+        $mCompExpSales = 0.0;
+        $mCompExpOrders = 0;
+        $mObsDays = 0;
+        $mFutureDays = 0;
+        $mPartialDays = 0;
         for ($d = 1; $d <= $daysInM; $d++) {
             $curDateStr = sprintf('%s-%02d', $mStr, $d);
             $f = predictive_compute_daily($curDateStr, $cal, $now, true);
+            $dailyTraces[] = $f;
             $mExpSales += $f['projected_sales'];
             $mExpOrders += $f['projected_orders'];
             if ($curDateStr <= $actualCutoffStr) {
                 $mExpSalesToDate += $f['projected_sales'];
+            }
+
+            if ($curDateStr > $actualCutoffStr) {
+                $mFutureDays++;
+            } elseif ($curDateStr < $firstTxDate) {
+                // precedes earliest store transaction
+            } elseif ($curDateStr === $todayStr && $todayStr === $actualCutoffStr) {
+                $mPartialDays++;
+            } else {
+                $mObsDays++;
+                $mCompExpSales += $f['projected_sales'];
+                $mCompExpOrders += $f['projected_orders'];
             }
 
             if ($strongestDayObj === null || $f['projected_sales'] > $strongestDayObj['expected_sales']) {
@@ -1571,6 +2072,19 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             $totActualOrders += $actOrd;
         }
 
+        $mV2Status = ($mFutureDays === $daysInM)
+            ? 'future'
+            : (($mObsDays === 0 && $mPartialDays === 0)
+                ? 'unobserved'
+                : (($mFutureDays > 0 || $mPartialDays > 0) ? 'partial' : 'observed'));
+        $mV2ActRev = ($mV2Status === 'future' || $mV2Status === 'unobserved') ? null : $act;
+        $mV2ActOrd = ($mV2Status === 'future' || $mV2Status === 'unobserved') ? null : $actOrd;
+        $mV2CompRev = ($mObsDays > 0 && $mV2ActRev !== null) ? round($mCompExpSales, 2) : null;
+        $mV2CompOrd = ($mObsDays > 0 && $mV2ActOrd !== null) ? $mCompExpOrders : null;
+        $mV2Unavail = $mV2CompRev === null
+            ? ($mV2Status === 'future' ? 'Future month beyond observation cutoff.' : 'No completed historical days in this month.')
+            : null;
+
         $chartPoints[] = [
             'label'           => $dtM->format('M'),
             'month'           => $mStr,
@@ -1581,6 +2095,21 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
             'expected_orders' => $mExpOrders,
             'actual_orders'   => $actOrd,
             'days_in_month'   => $daysInM,
+        ];
+        $seriesV2[] = [
+            'key'                         => $mStr,
+            'label'                       => $dtM->format('M'),
+            'month_name'                  => $dtM->format('F'),
+            'actual_revenue'              => $mV2ActRev,
+            'expected_revenue'            => $mExpSales,
+            'actual_orders'               => $mV2ActOrd,
+            'expected_orders'             => $mExpOrders,
+            'expected_comparable_revenue' => $mV2CompRev,
+            'expected_comparable_orders'  => $mV2CompOrd,
+            'variance_unavailable_reason' => $mV2Unavail,
+            'observed_days_in_bucket'     => $mObsDays,
+            'status'                      => $mV2Status,
+            'forecast_basis'              => ($mFutureDays === 0) ? 'retrospective_in_sample' : (($mObsDays > 0) ? 'mixed_retrospective_and_out_of_sample' : 'out_of_sample'),
         ];
 
         $monthlyRanking[] = [
@@ -1621,7 +2150,7 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
 
     $expAovY = round($totExpectedSales / max(1, $totExpectedOrders), 2);
     $peakMonthNum = (int) ($strongestMonthObj['month_num'] ?? 5);
-    return predictive_append_compat_aliases([
+    $outY = predictive_append_compat_aliases([
         'success'      => true,
         'mode'         => 'year',
         'generated_at' => $now->format('Y-m-d H:i:s'),
@@ -1663,4 +2192,6 @@ function predictive_generate_report(PDO $pdo, string $mode, array $params): arra
         ]),
         'season_info'         => predictive_classify_season($peakMonthNum),
     ]);
+    $outY['analytics_v2'] = predictive_v2_build_payload($outY, $cal, $dailyTraces, $seriesV2, 'monthly', $catFilter, $todayStr);
+    return $outY;
 }

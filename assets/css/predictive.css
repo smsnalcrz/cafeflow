@@ -1273,3 +1273,51 @@
 [data-theme="dark"] .pred-tag-pill.holiday { background: var(--red-light); color: var(--red); }
 [data-theme="dark"] .pred-tag-pill.baseline { background: rgba(255, 255, 255, 0.08); color: var(--muted); }
 [data-theme="dark"] .pred-tag-pill.payday { background: var(--green-light); color: var(--green); }
+
+/* ======================================================================
+   PREDICTIVE ANALYTICS V2 UI ADDITIONS (STAGE F)
+   ====================================================================== */
+.pred-chart-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pred-band-note,
+.pred-scope-banner-note {
+  margin: 0 0 12px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.pred-scope-banner-note {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--caramel-pale);
+  border: 1px solid var(--line);
+  color: var(--ink-mid);
+  font-weight: 600;
+}
+.pred-kpi-card.pred-var-pos .pred-kpi-val { color: var(--green); }
+.pred-kpi-card.pred-var-neg .pred-kpi-val { color: var(--red); }
+.pred-kpi-card.pred-var-neutral .pred-kpi-val { color: var(--muted); }
+.pred-projections-scope-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 720px) {
+  .pred-chart-controls-row {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  #predToolbar .picker-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  #predToolbar .date-input {
+    max-width: 100%;
+  }
+}

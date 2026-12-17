@@ -785,6 +785,42 @@ try {
     $rExpRev = $httpReq('GET', '/api/export_excel.php?type=sales&start=2026-12-10&end=2026-12-01', $mgrJar);
     vtest('export_excel rejects reversed date range (422)', $rExpRev['status'] === 422, "HTTP {$rExpRev['status']}");
 
+    $rRepBarYear = $httpReq('GET', '/api/report.php?range=year&year=2026', $barJar);
+    vtest('report.php blocks Barista annual report (403)', $rRepBarYear['status'] === 403, "HTTP {$rRepBarYear['status']}");
+
+    $rRepBarCustom = $httpReq('GET', '/api/report.php?range=custom&start_date=2026-12-01&end_date=2026-12-10', $barJar);
+    vtest('report.php blocks Barista custom historical range (403)', $rRepBarCustom['status'] === 403, "HTTP {$rRepBarCustom['status']}");
+
+    $rRepConflict = $httpReq('GET', '/api/report.php?start=2026-12-01&start_date=2026-12-02&end=2026-12-05', $mgrJar);
+    vtest('report.php rejects conflicting start vs start_date alias (400)', $rRepConflict['status'] === 400, "HTTP {$rRepConflict['status']}");
+
+    $rRepBadPay = $httpReq('GET', '/api/report.php?range=today&payment_method=crypto', $mgrJar);
+    vtest('report.php rejects unsupported payment_method (422)', $rRepBadPay['status'] === 422, "HTTP {$rRepBadPay['status']}");
+
+    $rRepBadCat = $httpReq('GET', '/api/report.php?range=today&category=merch', $mgrJar);
+    vtest('report.php rejects unsupported category (422)', $rRepBadCat['status'] === 422, "HTTP {$rRepBadCat['status']}");
+
+    $rTxBarAll = $httpReq('GET', '/api/transactions_api.php?all=1', $barJar);
+    vtest('transactions_api blocks Barista all=1 bypass (403)', $rTxBarAll['status'] === 403, "HTTP {$rTxBarAll['status']}");
+
+    $rExpBarAll = $httpReq('GET', '/api/export_excel.php?type=sales&all=1', $barJar);
+    vtest('export_excel blocks Barista all=1 sales export (403)', $rExpBarAll['status'] === 403, "HTTP {$rExpBarAll['status']}");
+
+    $rExpBarLong = $httpReq('GET', '/api/export_excel.php?type=sales&start=2026-01-01&end=2026-12-31', $barJar);
+    vtest('export_excel blocks Barista >31-day sales export (403)', $rExpBarLong['status'] === 403, "HTTP {$rExpBarLong['status']}");
+
+    $rExpFiltered = $httpReq('GET', '/api/export_excel.php?type=sales&date=2026-12-12&payment_method=cash', $mgrJar);
+    vtest('export_excel rejects unimplemented filtered workbook request honestly (422)', $rExpFiltered['status'] === 422, "HTTP {$rExpFiltered['status']}");
+
+    $rPred366 = $httpReq('GET', '/api/predictive_api.php?mode=custom&start_date=2026-01-01&end_date=2027-01-01', $mgrJar);
+    vtest('predictive_api rejects custom horizon > 365 days (422)', $rPred366['status'] === 422, "HTTP {$rPred366['status']}");
+
+    $rPredRev = $httpReq('GET', '/api/predictive_api.php?mode=custom&start_date=2026-12-10&end_date=2026-12-01', $mgrJar);
+    vtest('predictive_api rejects reversed custom dates (422)', $rPredRev['status'] === 422, "HTTP {$rPredRev['status']}");
+
+    $rPredBadCat = $httpReq('GET', '/api/predictive_api.php?mode=daily&category=pastries', $mgrJar);
+    vtest('predictive_api rejects unsupported category filter (422)', $rPredBadCat['status'] === 422, "HTTP {$rPredBadCat['status']}");
+
     $rAudPost = $httpReq('POST', '/api/audit_api.php', $mgrJar, ['action' => 'hack'], $mgrCsrf);
     vtest('audit_api blocks POST mutation (405)', $rAudPost['status'] === 405, "HTTP {$rAudPost['status']}");
 

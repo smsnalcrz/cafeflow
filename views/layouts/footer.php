@@ -15,6 +15,7 @@
   <script src="assets/js/core/theme.js?v=<?= $ver('assets/js/core/theme.js') ?>" defer></script>
   <script src="assets/js/core/state.js?v=<?= $ver('assets/js/core/state.js') ?>" defer></script>
   <script src="assets/js/core/api.js?v=<?= $ver('assets/js/core/api.js') ?>" defer></script>
+  <script src="assets/js/core/analytics.js?v=<?= $ver('assets/js/core/analytics.js') ?>" defer></script>
   <script src="assets/js/modules/icons.js?v=<?= $ver('assets/js/modules/icons.js') ?>" defer></script>
   <script src="assets/js/modules/receipt.js?v=<?= $ver('assets/js/modules/receipt.js') ?>" defer></script>
   <script src="assets/js/modules/pos-menu.js?v=<?= $ver('assets/js/modules/pos-menu.js') ?>" defer></script>

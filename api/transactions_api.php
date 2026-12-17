@@ -18,11 +18,14 @@ require_once __DIR__ . '/../core/db.php';
 
 require_once __DIR__ . '/../core/auth.php';
 
+require_once __DIR__ . '/../core/analytics_common.php';
+
 
 
 // RBAC: Requires authenticated user (both Barista and Manager can inspect transactions & e-receipts)
 
-require_login();
+$currentUser = require_login();
+$userRole = strtolower(trim((string) ($currentUser['role'] ?? 'barista')));
 release_session_lock();
 
 
@@ -37,11 +40,10 @@ $tz = new DateTimeZone('Asia/Manila');
 
 
 
-foreach (['transaction_id', 'date', 'start', 'end', 'month', 'year', 'range', 'search', 'q', 'limit'] as $qp) {
-    if (isset($_GET[$qp]) && !is_string($_GET[$qp])) {
-        fail(400, "Invalid {$qp} parameter.");
-    }
-}
+cf_analytics_validate_scalar_params($_GET, [
+    'transaction_id', 'date', 'start', 'end', 'start_date', 'end_date',
+    'month', 'year', 'range', 'search', 'q', 'limit', 'payment_method', 'category',
+], 400);
 
 $tsCol = db_qi($pdo, 'timestamp');
 
@@ -220,12 +222,24 @@ if (array_key_exists('transaction_id', $_GET) && trim($_GET['transaction_id']) !
 // 2. Daily / Period / Filtered Transactions List
 
 $dateParam  = isset($_GET['date'])  ? trim($_GET['date'])  : null;
-$startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
-$endParam   = isset($_GET['end'])   ? trim($_GET['end'])   : null;
+$startParam = cf_analytics_resolve_alias($_GET, 'start', 'start_date', 400);
+$endParam   = cf_analytics_resolve_alias($_GET, 'end', 'end_date', 400);
 $monthParam = isset($_GET['month']) ? trim($_GET['month']) : null;
 $yearParam  = isset($_GET['year'])  ? trim($_GET['year'])  : null;
 $rangeParam = isset($_GET['range']) && trim($_GET['range']) !== '' ? strtolower(trim($_GET['range'])) : null;
 $allParam   = !empty($_GET['all']);
+$paymentMethodFilter = isset($_GET['payment_method']) && trim($_GET['payment_method']) !== ''
+    ? strtolower(trim($_GET['payment_method']))
+    : 'all';
+if (!in_array($paymentMethodFilter, ['all', 'cash', 'gcash'], true)) {
+    fail(422, 'Unsupported payment_method filter.');
+}
+$categoryFilter = isset($_GET['category']) && trim($_GET['category']) !== ''
+    ? strtolower(trim($_GET['category']))
+    : 'all';
+if (!in_array($categoryFilter, ['all', 'drinks', 'snacks'], true)) {
+    fail(422, 'Unsupported category filter.');
+}
 $limitParam = null;
 if (isset($_GET['limit']) && trim($_GET['limit']) !== '') {
     $limitParam = as_int(trim($_GET['limit']), 1, 10000);
@@ -266,9 +280,15 @@ $strictDate = static function (mixed $val, DateTimeZone $tz): ?DateTimeImmutable
 };
 
 if ($allParam) {
+    if ($userRole !== 'manager') {
+        fail(403, 'Full historical ledger access is restricted to managers.');
+    }
     $where = 'WHERE 1=1' . $mockFilterSql;
     $periodLabel = 'All Available Transactions';
 } elseif ($rangeParam === 'year' || ($yearParam !== null && $yearParam !== '' && !$monthParam && !$dateParam)) {
+    if ($userRole !== 'manager') {
+        fail(403, 'Annual transaction history is restricted to managers.');
+    }
     if ($yearParam !== null && $yearParam !== '') {
         if (!is_string($yearParam) || !preg_match('/^\d{4}$/', $yearParam)) {
             fail(400, 'Invalid year. Must be a 4-digit year between 2000 and 2100.');
@@ -294,6 +314,13 @@ if ($allParam) {
     $dtEndIn = $strictDate($endParam, $tz);
     if (!$dtStart || !$dtEndIn || $dtStart > $dtEndIn) {
         fail(400, 'Invalid start/end date range.');
+    }
+    $inclusiveDays = (int) $dtStart->diff($dtEndIn)->days + 1;
+    if ($userRole !== 'manager' && ($rangeParam === 'custom' || $inclusiveDays > 31)) {
+        fail(403, 'Extended custom historical date ranges are restricted to managers.');
+    }
+    if ($inclusiveDays > 730) {
+        fail(422, 'Custom date range cannot exceed 730 inclusive days.');
     }
     $where = "WHERE {$tsCol} >= :start AND {$tsCol} < :end" . $mockFilterSql;
     $params[':start'] = $dtStart->format('Y-m-d 00:00:00');
@@ -347,6 +374,23 @@ if ($allParam) {
     $startDateStr = $today;
     $endDateStr   = $today;
     $periodLabel  = $today;
+}
+
+// Optional payment_method and category filters (composable with period & search)
+if ($paymentMethodFilter === 'cash') {
+    $where .= " AND payment_method = 'Cash'";
+} elseif ($paymentMethodFilter === 'gcash') {
+    $where .= " AND payment_method = 'GCash'";
+}
+if ($categoryFilter !== 'all') {
+    $catSqlExpr = cf_analytics_macro_category_sql("COALESCE(mp_cat.category, 'Other')");
+    $targetMacro = $categoryFilter === 'drinks' ? "'drinks'" : "'snacks'";
+    $where .= " AND transaction_id IN (
+        SELECT ti_cat.transaction_id
+          FROM transaction_items ti_cat
+          LEFT JOIN menu_products mp_cat ON mp_cat.product_id = ti_cat.product_id
+         WHERE ({$catSqlExpr}) = {$targetMacro}
+    )";
 }
 
 // Optional search filter by receipt #, payment method, status, reference #, or item name

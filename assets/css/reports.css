@@ -3519,3 +3519,202 @@
 }
 
 /* Print rules consolidated in assets/css/print.css */
+
+/* ======================================================================
+   UNIFIED ANALYTICS V2 UI ADDITIONS (STAGE C/D)
+   ====================================================================== */
+.report-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.filter-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.seg.compact button {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  min-height: 30px;
+}
+.report-loading-state {
+  padding: 40px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 600;
+}
+.report-scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.scope-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  color: var(--ink-mid);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.kpi-delta-up { color: var(--green) !important; font-weight: 700 !important; }
+.kpi-delta-down { color: var(--red) !important; font-weight: 700 !important; }
+.kpi-delta-neutral { color: var(--muted) !important; }
+
+.pay-split-seg.other { background: var(--amber); }
+.pay-split-seg.empty { background: var(--line); }
+.legend-dot.other { background: var(--amber); }
+
+.unified-chart-card,
+.insights-section-wrap {
+  background: var(--surface-raised);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-xs);
+}
+.unified-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.unified-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.unified-card-title-wrap h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.metric-toggle-group {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chart-accessible-note {
+  margin: 0 0 10px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.unified-chart-canvas-wrap {
+  position: relative;
+  height: 300px;
+  width: 100%;
+  min-width: 0;
+}
+.unified-chart-canvas-wrap.compact {
+  height: 240px;
+}
+.unified-horiz-box {
+  width: 100%;
+  min-width: 0;
+  position: relative;
+}
+.pay-single-banner {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--caramel-pale);
+  border: 1px dashed var(--line);
+}
+.pay-single-banner strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+}
+.pay-single-banner p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Data-Driven Insights Grid */
+.cf-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+.cf-insight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+}
+.cf-insight-card.sev-positive { border-left: 4px solid var(--green); }
+.cf-insight-card.sev-warning { border-left: 4px solid var(--red); }
+.cf-insight-card.sev-info { border-left: 4px solid var(--caramel); }
+.cf-insight-card.sev-muted { border-left: 4px solid var(--muted); opacity: 0.9; }
+.cf-insight-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.cf-insight-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--parchment-mid);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.cf-insight-title {
+  font-size: 13px;
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+}
+.cf-insight-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--parchment-mid);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cf-insight-msg {
+  margin: 0;
+  font-size: 12.8px;
+  line-height: 1.45;
+  color: var(--ink-mid);
+}
+.cf-insight-reason {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (max-width: 720px) {
+  .unified-chart-card,
+  .insights-section-wrap {
+    padding: 14px;
+  }
+  .unified-chart-canvas-wrap {
+    height: 245px;
+  }
+  .unified-chart-canvas-wrap.compact {
+    height: 210px;
+  }
+}
