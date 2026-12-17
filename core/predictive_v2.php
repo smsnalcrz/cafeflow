@@ -519,6 +519,63 @@ function predictive_v2_build_payload(
         );
     }
 
+    // Prescriptive Stocking & Prep Action (strictly grounded in recipe burn + peak hour)
+    $matItems = $scopedProdMat['materials']['items'] ?? [];
+    $criticalNames = [];
+    $lowNames = [];
+    foreach ($matItems as $mi) {
+        $sc = (string) ($mi['status_class'] ?? 'healthy');
+        if ($sc === 'critical' && count($criticalNames) < 3) {
+            $criticalNames[] = (string) $mi['name'];
+        } elseif (($sc === 'warning' || $sc === 'monitor') && count($lowNames) < 3) {
+            $lowNames[] = (string) $mi['name'];
+        }
+    }
+    $peakHourLbl = (string) (($baseReport['peak_demand']['peak_hour']['label'] ?? '') ?: 'peak rush');
+    $topExpNames = implode(', ', array_map(
+        static fn($x) => (string) ($x['name'] ?? ''),
+        array_slice($scopedProdMat['products']['items'] ?? [], 0, 3)
+    ));
+    if (!empty($criticalNames)) {
+        $rxSev = 'warning';
+        $rxMsg = sprintf(
+            'Urgent reorder needed for <7-day stock items (%s). Pre-stage %s ahead of %s.',
+            implode(', ', $criticalNames),
+            $topExpNames !== '' ? $topExpNames : 'top forecasted SKUs',
+            $peakHourLbl
+        );
+    } elseif (!empty($lowNames)) {
+        $rxSev = 'info';
+        $rxMsg = sprintf(
+            'Schedule replenishment for low-runway items (%s) and pre-batch %s before %s.',
+            implode(', ', $lowNames),
+            $topExpNames !== '' ? $topExpNames : 'top forecasted SKUs',
+            $peakHourLbl
+        );
+    } else {
+        $rxSev = 'positive';
+        $rxMsg = sprintf(
+            'All scoped supplies cover projected burn (>14 days); focus station prep on %s before %s.',
+            $topExpNames !== '' ? $topExpNames : 'top forecasted SKUs',
+            $peakHourLbl
+        );
+    }
+    $insights[] = cf_analytics_insight(
+        'prescriptive_reorder',
+        'prescriptive',
+        $rxSev,
+        true,
+        'Prescriptive Stock & Prep Action',
+        $rxMsg,
+        [
+            'critical_count' => count($criticalNames),
+            'low_count'      => count($lowNames),
+            'peak_hour'      => $peakHourLbl,
+        ],
+        null,
+        'prescriptive'
+    );
+
     return [
         'schema_version' => 2,
         'kind'           => 'forecast',

@@ -50,6 +50,13 @@ if ($typeParam === 'sales') {
 } else {
     $startParam = isset($_GET['start']) ? trim($_GET['start']) : null;
     $endParam   = isset($_GET['end'])   ? trim($_GET['end'])   : null;
+    if ($typeParam === 'predictive' && isset($_GET['category']) && trim((string) $_GET['category']) !== '') {
+        $predCat = strtolower(trim((string) $_GET['category']));
+        if (!in_array($predCat, ['all', 'drinks', 'snacks'], true)) {
+            fail(422, 'Unsupported predictive category filter.');
+        }
+        $expCat = $predCat;
+    }
 }
 
 function is_valid_iso_date(?string $str): bool {
@@ -275,6 +282,7 @@ try {
         if ($predMode === 'year' && empty($predParams['year']) && $startParam) {
             $predParams['year'] = (int) substr($startParam, 0, 4);
         }
+        $predParams['category'] = $expCat;
         cafeflow_export_predictive_xlsx($pdo, $tempFile, $predMode, $predParams);
     } else {
         cafeflow_export_sales_xlsx($pdo, $tempFile, [

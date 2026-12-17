@@ -1115,8 +1115,45 @@ function cf_report_build_insights(
         true,
         'Data Coverage & Scope',
         $covMsg,
-        $coverage
+        $coverage,
+        null,
+        'descriptive'
     );
+
+    // 7. Prescriptive Operational Recommendation (strictly tied to observed scope)
+    if ($kpis['orders'] > 0 && !empty($products)) {
+        $topNames = implode(', ', array_map(static fn($x) => $x['name'], array_slice($products, 0, min(3, count($products)))));
+        $peakCue = !empty($eligiblePeak) ? (' around ' . $eligiblePeak[0]['label']) : '';
+        $tenderCue = ((float) ($payments['gcash_pct'] ?? 0.0) >= 30.0)
+            ? ' Keep GCash QR display and 10-digit ref verification ready.'
+            : '';
+        $actionMsg = $isManager
+            ? sprintf('Prioritize stock replenishment and prep capacity for %s%s.%s', $topNames, $peakCue, $tenderCue)
+            : sprintf('Keep pre-batch ingredients stocked for %s%s.%s', $topNames, $peakCue, $tenderCue);
+        $insights[] = cf_analytics_insight(
+            'prescriptive_action',
+            'prescriptive',
+            'positive',
+            true,
+            $isManager ? 'Recommended Inventory & Prep Focus' : 'Shift Prep Recommendation',
+            $actionMsg,
+            ['top_skus' => array_map(static fn($x) => $x['name'], array_slice($products, 0, 3))],
+            null,
+            'prescriptive'
+        );
+    } else {
+        $insights[] = cf_analytics_insight(
+            'prescriptive_action',
+            'prescriptive',
+            'muted',
+            false,
+            'Operational Recommendation',
+            'No completed sales in the current filter scope to guide prep or stocking actions.',
+            [],
+            'Zero observed sales in scope',
+            'prescriptive'
+        );
+    }
 
     return $insights;
 }

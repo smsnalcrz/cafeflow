@@ -3871,6 +3871,36 @@
   color: var(--muted);
   white-space: nowrap;
 }
+.cf-insight-stage {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cf-insight-stage.stage-descriptive {
+  background: var(--parchment-mid);
+  color: var(--ink-mid);
+}
+.cf-insight-stage.stage-diagnostic {
+  background: var(--caramel-soft);
+  color: var(--caramel);
+}
+.cf-insight-stage.stage-predictive {
+  background: var(--purple-light);
+  color: var(--violet);
+}
+.cf-insight-stage.stage-prescriptive {
+  background: var(--green-light);
+  color: var(--green);
+}
+.tx-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0 4px;
+}
 .cf-insight-msg {
   margin: 0;
   font-size: 12.8px;

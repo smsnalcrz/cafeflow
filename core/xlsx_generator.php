@@ -15,6 +15,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/predictive_engine.php';
+require_once __DIR__ . '/predictive_v2.php';
 require_once __DIR__ . '/report_analytics.php';
 
 final class XlsxWorkbookBuilder
@@ -933,6 +934,17 @@ function cafeflow_export_predictive_xlsx(PDO $pdo, string $outputPath, string $m
     $mats   = $report['materials_consumed'] ?? [];
     $season = $report['season_info'] ?? [];
 
+    $predCat = strtolower(trim((string) ($params['category'] ?? 'all')));
+    if (!in_array($predCat, ['all', 'drinks', 'snacks'], true)) {
+        $predCat = 'all';
+    }
+    if ($predCat !== 'all') {
+        $scoped = predictive_v2_scope_products_and_materials($prods, $mats, $predCat);
+        $prods = $scoped['products'];
+        $mats  = $scoped['materials'];
+    }
+    $catScopeNote = $predCat !== 'all' ? (' | Scope: ' . ucfirst($predCat) . ' Only') : '';
+
     $wb = new XlsxWorkbookBuilder();
 
     // ---------------- SHEET 1: Forecast Summary ----------------
@@ -1008,7 +1020,7 @@ function cafeflow_export_predictive_xlsx(PDO $pdo, string $outputPath, string $m
 
     // ---------------- SHEET 3: Product Demand ----------------
     $s3 = $wb->addSheet('Product Demand', '2E7D5B', 4);
-    $wb->addBanner($s3, 9, 'DK CAFE · PRODUCT DEMAND APPORTIONMENT & UNIT PROJECTIONS', ($period['label'] ?? $mode) . ' | Expected Units: ' . ($prods['total_expected_units'] ?? 0));
+    $wb->addBanner($s3, 9, 'DK CAFE · PRODUCT DEMAND APPORTIONMENT & UNIT PROJECTIONS', ($period['label'] ?? $mode) . $catScopeNote . ' | Expected Units: ' . ($prods['total_expected_units'] ?? 0));
     $wb->addRow($s3, 4, ['Rank', 'Product Name', 'Category', 'Unit Price (₱)', 'Expected Units', 'Projected Revenue (₱)', 'Demand Share %', 'Actual Sold Units', 'Actual Revenue (₱)'], array_fill(0, 9, XlsxWorkbookBuilder::STYLE_TH));
     $r = 5;
     $sumExpU = 0; $sumExpR = 0.0; $sumActU = 0; $sumActR = 0.0; $hasActP = ($prods['total_actual_units'] !== null);
@@ -1054,7 +1066,7 @@ function cafeflow_export_predictive_xlsx(PDO $pdo, string $outputPath, string $m
 
     // ---------------- SHEET 4: Materials & Reorder ----------------
     $s4 = $wb->addSheet('Materials & Reorder', '7B5EA7', 4);
-    $wb->addBanner($s4, 9, 'DK CAFE · RECIPE-DRIVEN MATERIAL CONSUMPTION & STOCKOUT AUDIT', ($period['label'] ?? $mode) . ' | Cup-Size Recipe Burn');
+    $wb->addBanner($s4, 9, 'DK CAFE · RECIPE-DRIVEN MATERIAL CONSUMPTION & STOCKOUT AUDIT', ($period['label'] ?? $mode) . $catScopeNote . ' | Cup-Size Recipe Burn');
     $wb->addRow($s4, 4, ['ID', 'Raw Ingredient', 'Unit', 'Expected Burn', 'Actual Used', 'Current In-Stock', 'Daily Burn Rate', 'Days Until Stockout', 'Stock Status'], array_fill(0, 9, XlsxWorkbookBuilder::STYLE_TH));
     $r = 5;
     foreach (($mats['items'] ?? []) as $idx => $m) {

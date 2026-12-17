@@ -975,13 +975,14 @@ window.CafeFlow = window.CafeFlow || {};
     });
 
     const predExportBtn = $('#predExportExcelBtn');
-    if (predExportBtn) predExportBtn.addEventListener('click', () => {
+    if (predExportBtn) predExportBtn.addEventListener('click', async () => {
       if (_exportInFlight) return;
       _exportInFlight = true;
       predExportBtn.disabled = true;
-      setTimeout(() => { _exportInFlight = false; predExportBtn.disabled = false; }, 2500);
+      const origLabel = predExportBtn.textContent;
+      predExportBtn.textContent = 'Exporting (.xlsx)…';
 
-      let url = `api/export_excel.php?type=predictive&mode=${encodeURIComponent(_predPeriod)}`;
+      let url = `api/export_excel.php?type=predictive&mode=${encodeURIComponent(_predPeriod)}&category=${encodeURIComponent(_projCategory)}`;
       if (_predPeriod === 'year') {
         url += `&start=${encodeURIComponent(_targetYear)}-01-01&end=${encodeURIComponent(_targetYear)}-12-31&year=${encodeURIComponent(_targetYear)}`;
       } else if (_predPeriod === 'month') {
@@ -996,13 +997,48 @@ window.CafeFlow = window.CafeFlow || {};
       } else {
         url += `&date=${encodeURIComponent(_targetDate)}`;
       }
-      toast('Generating Predictive Machine Learning Excel Workbook (.xlsx)…', 'success', 2500);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', '');
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+
+      toast('Generating Predictive Machine Learning Excel Workbook (.xlsx)…', 'success', 2000);
+      try {
+        const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+        if (res.status === 401) {
+          window.location.href = 'login.php?timeout=1';
+          return;
+        }
+        const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || ctype.includes('application/json')) {
+          let errMsg = `Predictive export failed (HTTP ${res.status}).`;
+          try {
+            const payload = await res.json();
+            if (payload && payload.error) errMsg = payload.error;
+          } catch (_) {}
+          toast(errMsg, 'error', 4500);
+          return;
+        }
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) {
+          toast('Export returned an empty file. Please try again.', 'error', 4000);
+          return;
+        }
+        let filename = `DK_Cafe_Predictive_${_predPeriod}.xlsx`;
+        const disp = res.headers.get('content-disposition') || '';
+        const fnMatch = disp.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+        if (fnMatch && fnMatch[1]) filename = decodeURIComponent(fnMatch[1].trim());
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      } catch (_) {
+        toast('Could not download Predictive Excel file. Please check your connection.', 'error', 4500);
+      } finally {
+        _exportInFlight = false;
+        predExportBtn.disabled = false;
+        predExportBtn.textContent = origLabel || 'Export Forecast (.xlsx)';
+      }
     });
 
     const mgrOpenPredBtn = $('#mgrOpenPredictiveBtn');

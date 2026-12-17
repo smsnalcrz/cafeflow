@@ -247,6 +247,14 @@ if (isset($_GET['limit']) && trim($_GET['limit']) !== '') {
         fail(422, 'Invalid limit parameter (must be 1 to 10000).');
     }
 }
+$offsetParam = 0;
+if (isset($_GET['offset']) && trim($_GET['offset']) !== '') {
+    $parsedOffset = as_int(trim($_GET['offset']), 0, 1000000);
+    if ($parsedOffset === null) {
+        fail(422, 'Invalid offset parameter (must be 0 to 1000000).');
+    }
+    $offsetParam = $parsedOffset;
+}
 if ($rangeParam !== null && !in_array($rangeParam, ['today', 'week', '7days', 'month', 'year', 'date', 'custom'], true)) {
     fail(422, 'Unsupported range parameter.');
 }
@@ -431,6 +439,12 @@ if ($searchParam !== '') {
     }
 }
 
+$effectiveLimit = $limitParam !== null ? $limitParam : ($rangeParam === 'year' && empty($searchParam) ? 250 : null);
+$limitSql = '';
+if ($effectiveLimit !== null) {
+    $limitSql = 'LIMIT ' . ($effectiveLimit + 1) . ($offsetParam > 0 ? (' OFFSET ' . $offsetParam) : '');
+}
+
 $st = $pdo->prepare(
 
     "SELECT transaction_id, cashier_user_id, total_amount, amount_paid, change_due,
@@ -443,13 +457,19 @@ $st = $pdo->prepare(
 
       $where
 
-      ORDER BY {$tsCol} DESC, transaction_id DESC " . ($limitParam !== null ? "LIMIT " . (int)$limitParam : ($rangeParam === 'year' && empty($searchParam) ? "LIMIT 250" : ""))
+      ORDER BY {$tsCol} DESC, transaction_id DESC {$limitSql}"
 
 );
 
 $st->execute($params);
 
 $txRows = $st->fetchAll();
+
+$hasMore = false;
+if ($effectiveLimit !== null && count($txRows) > $effectiveLimit) {
+    $hasMore = true;
+    $txRows = array_slice($txRows, 0, $effectiveLimit);
+}
 
 
 
@@ -461,6 +481,8 @@ if (empty($txRows)) {
         'end_date'     => $endDateStr,
         'period'       => $periodLabel,
         'count'        => 0,
+        'has_more'     => false,
+        'next_offset'  => $offsetParam,
         'total_sales'  => 0.00,
         'transactions' => [],
     ]);
@@ -616,6 +638,8 @@ send_json([
     'end_date'     => $endDateStr,
     'period'       => $periodLabel,
     'count'        => count($transactions),
+    'has_more'     => $hasMore,
+    'next_offset'  => $offsetParam + count($transactions),
     'total_sales'  => round($totalDaySales, 2),
     'transactions' => $transactions,
 ]);

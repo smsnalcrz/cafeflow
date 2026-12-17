@@ -1067,14 +1067,24 @@ window.CafeFlow = window.CafeFlow || {};
     if (!list.length) return;
 
     const iconFor = (sev) => sev === 'positive' ? '▲' : (sev === 'warning' ? '!' : (sev === 'muted' ? '•' : 'i'));
+    const stageLabelFor = (ins) => {
+      const raw = String(ins.stage || '').toLowerCase();
+      if (raw === 'prescriptive') return 'Prescriptive';
+      if (raw === 'predictive') return 'Predictive';
+      if (raw === 'diagnostic') return 'Diagnostic';
+      return 'Descriptive';
+    };
     const grid = h('div', { class: 'cf-insights-grid' },
       list.map(ins => {
         const sev = ins.severity || 'info';
+        const stLabel = stageLabelFor(ins);
+        const stKey = stLabel.toLowerCase();
         return h('article', { class: `cf-insight-card sev-${sev}`, 'aria-label': ins.title || 'Analytics insight' },
           h('div', { class: 'cf-insight-head' },
             h('span', { class: 'cf-insight-icon', 'aria-hidden': 'true', text: iconFor(sev) }),
             h('strong', { class: 'cf-insight-title', text: ins.title || 'Insight' }),
-            h('span', { class: 'cf-insight-badge', text: ins.available ? 'Verified' : 'Unavailable' })
+            h('span', { class: `cf-insight-stage stage-${stKey}`, text: stLabel }),
+            !ins.available ? h('span', { class: 'cf-insight-badge', text: 'Unavailable' }) : null
           ),
           h('p', { class: 'cf-insight-msg', text: ins.message || '' }),
           (!ins.available && ins.reason)

@@ -1382,9 +1382,11 @@ window.CafeFlow = window.CafeFlow || {};
   /* ------------------------------------------------------------------ *
    *  Section 9: Scoped Transaction Records & E-Receipt
    * ------------------------------------------------------------------ */
-  function renderTransactionRecords(container, txData, r) {
+  function renderTransactionRecords(container, txData, r, txBaseUrl) {
     container.textContent = '';
-    const records = txData.transactions || [];
+    const records = (txData.transactions || []).slice();
+    let hasMore = Boolean(txData.has_more);
+    let nextOffset = Number(txData.next_offset || records.length);
     const filteredScopeActive = hasActiveDimensionFilters();
     const isCappedYear = r.range === 'year' && Number(((r.summary && r.summary.orders) || 0)) > records.length;
 
@@ -1405,8 +1407,9 @@ window.CafeFlow = window.CafeFlow || {};
         })
       : null;
 
+    const txHeadingEl = h('h3', { text: `Transaction History (${records.length} order${records.length === 1 ? '' : 's'}${hasMore ? ' loaded' : ''})` });
     container.append(h('div', { class: 'tx-section-head' },
-      h('h3', { text: `Transaction History (${records.length} order${records.length === 1 ? '' : 's'}${isCappedYear ? ' shown' : ''})` }),
+      txHeadingEl,
       h('div', { style: 'display: flex; gap: 8px; flex-wrap: wrap; align-items: center;' }, resetFilterBtn, exportBtn)
     ));
 
@@ -1558,6 +1561,48 @@ window.CafeFlow = window.CafeFlow || {};
       applyFilter('');
     });
     applyFilter('');
+
+    if (hasMore && txBaseUrl) {
+      let loadingMore = false;
+      const loadMoreWrap = h('div', { class: 'tx-load-more-wrap' });
+      const loadMoreBtn = h('button', {
+        type: 'button',
+        class: 'btn ghost small',
+        text: 'Load Next 250 Older Orders',
+        onclick: async () => {
+          if (loadingMore || !hasMore) return;
+          loadingMore = true;
+          loadMoreBtn.disabled = true;
+          loadMoreBtn.textContent = 'Loading older orders…';
+          try {
+            const sep = txBaseUrl.includes('?') ? '&' : '?';
+            const nextData = await api(`${txBaseUrl}${sep}offset=${encodeURIComponent(nextOffset)}`);
+            const moreRows = Array.isArray(nextData.transactions) ? nextData.transactions : [];
+            if (moreRows.length) {
+              moreRows.forEach(item => records.push(item));
+            }
+            hasMore = Boolean(nextData.has_more);
+            nextOffset = Number(nextData.next_offset || records.length);
+            txHeadingEl.textContent = `Transaction History (${records.length} order${records.length === 1 ? '' : 's'}${hasMore ? ' loaded' : ''})`;
+            applyFilter(currentQuery);
+            if (!hasMore) {
+              loadMoreWrap.remove();
+            } else {
+              loadMoreBtn.disabled = false;
+              loadMoreBtn.textContent = 'Load Next 250 Older Orders';
+            }
+          } catch (err) {
+            toast((err && err.message) || 'Could not load older orders.', 'error', 3500);
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.textContent = 'Load Next 250 Older Orders';
+          } finally {
+            loadingMore = false;
+          }
+        }
+      });
+      loadMoreWrap.append(loadMoreBtn);
+      container.append(loadMoreWrap);
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1641,7 +1686,7 @@ window.CafeFlow = window.CafeFlow || {};
     try {
       const txData = await api(txUrl);
       if (loadSeqAtStart !== _reportReqSeq) return;
-      renderTransactionRecords(txSection, txData, r);
+      renderTransactionRecords(txSection, txData, r, txUrl);
     } catch (_) {
       if (loadSeqAtStart !== _reportReqSeq) return;
       txSection.textContent = '';

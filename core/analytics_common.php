@@ -251,11 +251,20 @@ function cf_analytics_insight(
     string $title,
     string $message,
     array $metrics = [],
-    ?string $reason = null
+    ?string $reason = null,
+    ?string $stage = null
 ): array {
+    $resolvedStage = $stage ?? match ($type) {
+        'kpi', 'payment', 'coverage', 'scope' => 'descriptive',
+        'comparison', 'distribution', 'product_mix', 'variance' => 'diagnostic',
+        'model', 'evaluation', 'forecast' => 'predictive',
+        'prescriptive', 'action' => 'prescriptive',
+        default => 'descriptive',
+    };
     return [
         'id'        => $id,
         'type'      => $type,
+        'stage'     => $resolvedStage,
         'severity'  => $severity,
         'available' => $available,
         'title'     => $title,
