@@ -21,8 +21,16 @@ if (!headers_sent()) {
   header('Pragma: no-cache');
 }
 
-// Cache-bust the CSS/JS by file modification time so the tablet never runs stale code.
-$ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
+// Cache-bust CSS/JS by content hash (Vercel freezes container filemtime to 1540000000).
+$ver = static function (string $f): string {
+  static $cache = [];
+  if (isset($cache[$f])) {
+    return $cache[$f];
+  }
+  $path = __DIR__ . '/' . $f;
+  $hash = is_file($path) ? @md5_file($path) : false;
+  return $cache[$f] = ($hash !== false ? substr($hash, 0, 10) : 'v2');
+};
 
 $cssModules = [
   'assets/css/variables.css',

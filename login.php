@@ -29,7 +29,15 @@ $loggedOut = !empty($_GET['logged_out']);
 $timeoutParam = !empty($_GET['timeout']);
 $errorParam = $_GET['error'] ?? '';
 $csrfToken = get_csrf_token();
-$ver = static fn(string $f): int => (int) @filemtime(__DIR__ . '/' . $f);
+$ver = static function (string $f): string {
+  static $cache = [];
+  if (isset($cache[$f])) {
+    return $cache[$f];
+  }
+  $path = __DIR__ . '/' . $f;
+  $hash = is_file($path) ? @md5_file($path) : false;
+  return $cache[$f] = ($hash !== false ? substr($hash, 0, 10) : 'v2');
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
