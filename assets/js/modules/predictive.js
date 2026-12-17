@@ -241,7 +241,7 @@ window.CafeFlow = window.CafeFlow || {};
     ));
 
     // Metric Toggle + Main KPI Strip
-    const metricToggle = h('div', { class: 'pred-chart-view-seg', role: 'group', 'aria-label': 'Forecast metric' },
+    const metricToggle = h('div', { class: 'seg pred-chart-view-seg', role: 'group', 'aria-label': 'Forecast metric' },
       h('button', { type: 'button', class: _predMetric === 'revenue' ? 'on' : '', text: 'Revenue ₱', onclick: () => { _predMetric = 'revenue'; renderPredictiveDashboard(container, data); } }),
       h('button', { type: 'button', class: _predMetric === 'orders' ? 'on' : '', text: 'Orders', onclick: () => { _predMetric = 'orders'; renderPredictiveDashboard(container, data); } })
     );
@@ -321,12 +321,12 @@ window.CafeFlow = window.CafeFlow || {};
 
     const card = h('div', { class: 'pred-chart-card' });
 
-    const modeSeg = h('div', { class: 'pred-chart-view-seg', role: 'group', 'aria-label': 'Chart mode' },
+    const modeSeg = h('div', { class: 'seg pred-chart-view-seg', role: 'group', 'aria-label': 'Chart mode' },
       h('button', { type: 'button', class: _chartMode === 'trend' ? 'on' : '', text: 'Trend Line', onclick: () => { _chartMode = 'trend'; drawChart(); } }),
       h('button', { type: 'button', class: _chartMode === 'residual' ? 'on' : '', text: 'Residuals', onclick: () => { _chartMode = 'residual'; drawChart(); } })
     );
 
-    const viewSeg = h('div', { class: 'pred-chart-view-seg', id: 'predViewToggleSeg', role: 'group', 'aria-label': 'Series visibility' },
+    const viewSeg = h('div', { class: 'seg pred-chart-view-seg', id: 'predViewToggleSeg', role: 'group', 'aria-label': 'Series visibility' },
       ['combined', 'actual', 'expected'].map(vm => h('button', {
         type: 'button',
         class: _chartView === vm ? 'on' : '',
@@ -572,7 +572,7 @@ window.CafeFlow = window.CafeFlow || {};
     const fullTotalUnits = (data.products_sold && data.products_sold.total_expected_units) || 0;
 
     const host = h('section', { class: 'pred-projections-scope-wrap' });
-    const catSeg = h('div', { class: 'pred-chart-view-seg', role: 'group', 'aria-label': 'Projection category filter' },
+    const catSeg = h('div', { class: 'seg pred-chart-view-seg', role: 'group', 'aria-label': 'Projection category filter' },
       ['all', 'drinks', 'snacks'].map(cat => h('button', {
         type: 'button',
         class: _projCategory === cat ? 'on' : '',

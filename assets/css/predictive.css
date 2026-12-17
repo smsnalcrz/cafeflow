@@ -30,6 +30,7 @@
   background: var(--bg);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 #predictiveModal .modal-head {
@@ -374,10 +375,37 @@
 }
 .pred-chart-view-seg {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  background: var(--parchment-mid);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+.pred-chart-view-seg[hidden] {
+  display: none !important;
 }
 .pred-chart-view-seg button {
   font-size: 12.5px;
+  font-weight: 700;
   padding: 5px 12px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.pred-chart-view-seg button:hover {
+  color: var(--ink);
+}
+.pred-chart-view-seg button.on,
+.pred-chart-view-seg button.active {
+  background: var(--caramel);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(200, 125, 75, 0.28);
 }
 .pred-chart-body {
   height: 330px;
@@ -1289,6 +1317,10 @@
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--muted);
+}
+.pred-chart-card .pred-band-note {
+  margin: 0;
+  padding: 10px 18px 0;
 }
 .pred-scope-banner-note {
   padding: 10px 14px;
