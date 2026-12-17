@@ -1074,12 +1074,34 @@ window.CafeFlow = window.CafeFlow || {};
       if (raw === 'diagnostic') return 'Diagnostic';
       return 'Descriptive';
     };
-    const grid = h('div', { class: 'cf-insights-grid' },
-      list.map(ins => {
+    const desktopCols = list.length <= 3
+      ? list.length
+      : (list.length === 5 || list.length === 6 ? 3 : 4);
+    const desktopRem = list.length % desktopCols;
+    const isOddCount = list.length % 2 === 1;
+
+    const grid = h('div', {
+      class: 'cf-insights-grid',
+      dataset: { cols: String(desktopCols) }
+    },
+      list.map((ins, idx) => {
+        const isLast = idx === list.length - 1;
+        const spanClasses = [];
+        if (isLast && desktopCols > 1 && desktopRem === desktopCols - 1) {
+          spanClasses.push('is-span-2');
+        } else if (isLast && desktopCols > 2 && desktopRem === 1) {
+          spanClasses.push('is-span-full');
+        }
+        if (isLast && isOddCount) {
+          spanClasses.push('is-odd-last');
+        }
         const sev = ins.severity || 'info';
         const stLabel = stageLabelFor(ins);
         const stKey = stLabel.toLowerCase();
-        return h('article', { class: `cf-insight-card sev-${sev}`, 'aria-label': ins.title || 'Analytics insight' },
+        return h('article', {
+          class: `cf-insight-card sev-${sev}${spanClasses.length ? ' ' + spanClasses.join(' ') : ''}`,
+          'aria-label': ins.title || 'Analytics insight'
+        },
           h('div', { class: 'cf-insight-head' },
             h('div', { class: 'cf-insight-title-wrap' },
               h('span', { class: 'cf-insight-icon', 'aria-hidden': 'true', text: iconFor(sev) }),
