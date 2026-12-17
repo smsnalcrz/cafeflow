@@ -1081,10 +1081,14 @@ window.CafeFlow = window.CafeFlow || {};
         const stKey = stLabel.toLowerCase();
         return h('article', { class: `cf-insight-card sev-${sev}`, 'aria-label': ins.title || 'Analytics insight' },
           h('div', { class: 'cf-insight-head' },
-            h('span', { class: 'cf-insight-icon', 'aria-hidden': 'true', text: iconFor(sev) }),
-            h('strong', { class: 'cf-insight-title', text: ins.title || 'Insight' }),
-            h('span', { class: `cf-insight-stage stage-${stKey}`, text: stLabel }),
-            !ins.available ? h('span', { class: 'cf-insight-badge', text: 'Unavailable' }) : null
+            h('div', { class: 'cf-insight-title-wrap' },
+              h('span', { class: 'cf-insight-icon', 'aria-hidden': 'true', text: iconFor(sev) }),
+              h('strong', { class: 'cf-insight-title', text: ins.title || 'Insight' })
+            ),
+            h('div', { class: 'cf-insight-badges' },
+              h('span', { class: `cf-insight-stage stage-${stKey}`, text: stLabel }),
+              !ins.available ? h('span', { class: 'cf-insight-badge', text: 'Unavailable' }) : null
+            )
           ),
           h('p', { class: 'cf-insight-msg', text: ins.message || '' }),
           (!ins.available && ins.reason)

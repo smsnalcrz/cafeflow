@@ -838,9 +838,27 @@ window.CafeFlow = window.CafeFlow || {};
         if (_chartReg && ch) _chartReg.set('topProducts', ch);
       });
 
-      const top3Units = scopedList.slice(0, 3).reduce((a, b) => a + Number(b.units || 0), 0);
+      const top3List = scopedList.slice(0, 3);
+      const top3Units = top3List.reduce((a, b) => a + Number(b.units || 0), 0);
       const top3Share = totalScopedUnits > 0 ? ((top3Units / totalScopedUnits) * 100).toFixed(1) : '0.0';
       const catTitle = topLocalCat === 'drinks' ? 'Drinks' : (topLocalCat === 'snacks' ? 'Snacks' : 'All Menu');
+
+      const leadersWrap = h('div', { class: 'summary-leaders-list' },
+        h('div', { class: 'summary-leaders-head', text: 'Top Performers (Unit Share)' }),
+        top3List.map((item, idx) => {
+          const itemUnits = Number(item.units || 0);
+          const itemShare = totalScopedUnits > 0 ? ((itemUnits / totalScopedUnits) * 100) : 0;
+          return h('div', { class: 'summary-leader-row' },
+            h('div', { class: 'summary-leader-top' },
+              h('span', { class: 'summary-leader-name', text: `#${idx + 1} ${item.name}` }),
+              h('span', { class: 'summary-leader-metrics', text: `${itemUnits.toLocaleString()} units (${itemShare.toFixed(1)}%) · ${money(item.revenue || 0)}` })
+            ),
+            h('div', { class: 'summary-leader-bar-bg' },
+              h('div', { class: 'summary-leader-bar-fill', style: `width: ${Math.min(100, Math.max(4, itemShare)).toFixed(1)}%;` })
+            )
+          );
+        })
+      );
 
       summaryPanel.append(
         h('div', { class: 'summary-scope-header' },
@@ -855,8 +873,9 @@ window.CafeFlow = window.CafeFlow || {};
         ),
         h('p', {
           class: 'summary-narrative-text',
-          text: `Top ${Math.min(3, scopedList.length)} SKUs generated ${top3Units.toLocaleString()} of ${totalScopedUnits.toLocaleString()} ${catTitle.toLowerCase()} units (${top3Share}%).`
-        })
+          text: `Top ${top3List.length} SKU${top3List.length === 1 ? '' : 's'} generated ${top3Units.toLocaleString()} of ${totalScopedUnits.toLocaleString()} ${catTitle.toLowerCase()} units (${top3Share}%).`
+        }),
+        leadersWrap
       );
 
       // Accessible Top Sellers Leaderboard (preserves .top-sellers-leaderboard, rank-gold, rank-silver, rank-bronze)

@@ -895,11 +895,15 @@ function cf_report_build_insights(
     // 2. Peak & Trough Eligible Observed Buckets + Peak Concentration
     $eligiblePeak = array_values(array_filter(
         $series,
-        static fn($b): bool => in_array($b['status'], ['observed', 'partial'], true) && $b['revenue'] !== null
+        static fn($b): bool => in_array($b['status'], ['observed', 'partial'], true)
+            && $b['revenue'] !== null
+            && ((int) ($b['orders'] ?? 0) > 0 || (float) $b['revenue'] > 0.0)
     ));
     $eligibleCompleted = array_values(array_filter(
         $series,
-        static fn($b): bool => $b['status'] === 'observed' && $b['revenue'] !== null
+        static fn($b): bool => $b['status'] === 'observed'
+            && $b['revenue'] !== null
+            && ((int) ($b['orders'] ?? 0) > 0 || (float) $b['revenue'] > 0.0)
     ));
 
     if (!empty($eligiblePeak)) {

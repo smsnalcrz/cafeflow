@@ -240,6 +240,18 @@ reportTest("Barista custom historical range matches Manager totals & series",
     ($barCustom['success'] ?? false) === true
     && ($barCustom['summary']['total'] ?? -1) === ($decCustomAll['summary']['total'] ?? -2));
 
+// Empty observed past single-day scope marks peak_and_trough unavailable instead of claiming ₱0.00 peak
+$pastEmptyRep = runSubApi('api/report.php?range=date&date=2020-01-15');
+$pastPeakIns = null;
+foreach ($pastEmptyRep['analytics_v2']['insights'] ?? [] as $insRow) {
+    if (($insRow['id'] ?? '') === 'peak_and_trough') {
+        $pastPeakIns = $insRow;
+        break;
+    }
+}
+reportTest("Empty observed sales scope marks peak_and_trough insight unavailable (never ₱0.00 peak)",
+    $pastPeakIns !== null && ($pastPeakIns['available'] ?? true) === false);
+
 // -----------------------------------------------------------------------------
 // Summary
 // -----------------------------------------------------------------------------
