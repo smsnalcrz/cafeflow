@@ -66,6 +66,7 @@ window.CafeFlow = window.CafeFlow || {};
   let _predMetric = 'revenue';     // 'revenue' | 'orders'
   let _chartMode = 'trend';        // 'trend' | 'residual'
   let _chartView = 'combined';     // 'combined' | 'actual' | 'expected'
+  let _forcedExpectedForFuture = false;
   let _projCategory = 'all';       // 'all' | 'drinks' | 'snacks'
 
   let _showDetailedProducts = false;
@@ -319,21 +320,52 @@ window.CafeFlow = window.CafeFlow || {};
     const band = (v2.model && v2.model.band) || {};
     const isRev = _predMetric === 'revenue';
 
+    const hasAnyActuals = series.some(p => {
+      const act = isRev ? p.actual_revenue : p.actual_orders;
+      return act !== null && act !== undefined;
+    });
+
+    if (!hasAnyActuals) {
+      _chartMode = 'trend';
+      _chartView = 'expected';
+      _forcedExpectedForFuture = true;
+    } else if (_forcedExpectedForFuture) {
+      _chartView = 'combined';
+      _forcedExpectedForFuture = false;
+    }
+
     const card = h('div', { class: 'pred-chart-card' });
 
     const modeSeg = h('div', { class: 'seg pred-chart-view-seg', role: 'group', 'aria-label': 'Chart mode' },
       h('button', { type: 'button', class: _chartMode === 'trend' ? 'on' : '', text: 'Trend Line', onclick: () => { _chartMode = 'trend'; drawChart(); } }),
-      h('button', { type: 'button', class: _chartMode === 'residual' ? 'on' : '', text: 'Residuals', onclick: () => { _chartMode = 'residual'; drawChart(); } })
+      h('button', {
+        type: 'button',
+        class: _chartMode === 'residual' ? 'on' : '',
+        disabled: !hasAnyActuals,
+        title: !hasAnyActuals ? 'Residuals require observed actual sales' : 'View Actual minus Expected variance bars',
+        text: 'Residuals',
+        onclick: () => { if (!hasAnyActuals) return; _chartMode = 'residual'; drawChart(); }
+      })
     );
 
     const viewSeg = h('div', { class: 'seg pred-chart-view-seg', id: 'predViewToggleSeg', role: 'group', 'aria-label': 'Series visibility' },
-      ['combined', 'actual', 'expected'].map(vm => h('button', {
-        type: 'button',
-        class: _chartView === vm ? 'on' : '',
-        dataset: { view: vm },
-        text: vm === 'combined' ? 'Combined' : (vm === 'actual' ? 'Actual' : 'Expected'),
-        onclick: () => { _chartView = vm; drawChart(); }
-      }))
+      ['combined', 'actual', 'expected'].map(vm => {
+        const dis = !hasAnyActuals && vm !== 'expected';
+        return h('button', {
+          type: 'button',
+          class: _chartView === vm ? 'on' : '',
+          disabled: dis,
+          title: dis ? 'Available once actual sales are recorded for this period' : '',
+          dataset: { view: vm },
+          text: vm === 'combined' ? 'Combined' : (vm === 'actual' ? 'Actual' : 'Expected'),
+          onclick: () => {
+            if (dis) return;
+            _chartView = vm;
+            _forcedExpectedForFuture = false;
+            drawChart();
+          }
+        });
+      })
     );
 
     const controlsRow = h('div', { class: 'pred-chart-controls-row' }, modeSeg, viewSeg);
@@ -395,7 +427,9 @@ window.CafeFlow = window.CafeFlow || {};
           ? `Shaded band: Typical forecast error range (± daily RMSE = ±${money((v2.model && v2.model.evaluation && v2.model.evaluation.rmse) || 0)}/day; empirical holdout error, not a statistical confidence interval).`
           : (isRev ? (band.reason || 'Error band omitted for this resolution.') : 'Error band omitted on Order-count view (RMSE is calibrated in PHP/day revenue only).');
 
-        subtitleEl.textContent = 'Solid green = Actual observed; dashed caramel = Expected; spanGaps disabled for honest future/unobserved gaps.';
+        subtitleEl.textContent = !hasAnyActuals
+          ? 'Dashed caramel = Expected forecast trajectory (future / unobserved period — no actual sales recorded yet).'
+          : 'Solid green = Actual observed; dashed caramel = Expected; spanGaps disabled for honest future/unobserved gaps.';
         bandNoteEl.textContent = showBandText + (cov.cutoff_marker_key ? ` · Cutoff marker at ${cov.observation_cutoff}.` : '');
 
         const canvas = h('canvas', { 'aria-label': 'Expected vs Actual forecast line chart' });

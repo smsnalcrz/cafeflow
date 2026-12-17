@@ -398,8 +398,12 @@
   white-space: nowrap;
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
-.pred-chart-view-seg button:hover {
+.pred-chart-view-seg button:hover:not(:disabled) {
   color: var(--ink);
+}
+.pred-chart-view-seg button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 .pred-chart-view-seg button.on,
 .pred-chart-view-seg button.active {
