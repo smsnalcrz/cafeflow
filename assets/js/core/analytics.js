@@ -107,6 +107,7 @@ window.CafeFlow = window.CafeFlow || {};
     const series = Array.isArray(opts.series) ? opts.series : [];
     const metric = opts.metric || 'revenue'; // 'revenue' | 'orders' | 'aov'
     const granularity = opts.granularity || 'daily';
+    const showMovingAvg = Boolean(opts.showMovingAvg);
     const t = opts.theme || getThemeTokens(canvas.closest('#reportModal'));
 
     const isHourly = granularity === 'hourly';
@@ -125,29 +126,223 @@ window.CafeFlow = window.CafeFlow || {};
       aov:     { label: 'Average Order Value (₱)', color: t.violet, isCurrency: true }
     }[metric] || { label: 'Revenue (₱)', color: t.caramel, isCurrency: true };
 
+    // Identify observed mean & peak index strictly from non-null observed/partial points
+    let observedSum = 0;
+    let observedCount = 0;
+    let peakVal = -Infinity;
+    let peakIdx = -1;
+    let activePositiveCount = 0;
+
+    values.forEach((v, idx) => {
+      if (v === null || !Number.isFinite(v)) return;
+      observedSum += v;
+      observedCount++;
+      if (v > 0) activePositiveCount++;
+      if (v > peakVal) {
+        peakVal = v;
+        peakIdx = idx;
+      }
+    });
+    const observedMean = observedCount >= 2 ? (observedSum / observedCount) : null;
+    const hasDistinctPeak = peakIdx >= 0 && peakVal > 0 && observedCount >= 2;
+
+    // Optional trailing 7-point Moving Average over non-null observed buckets (null gaps preserved)
+    const movingAvgValues = showMovingAvg
+      ? values.map((v, idx) => {
+          if (v === null || !Number.isFinite(v)) return null;
+          let sum = 0;
+          let cnt = 0;
+          for (let j = idx; j >= 0 && cnt < 7; j--) {
+            if (values[j] !== null && Number.isFinite(values[j])) {
+              sum += values[j];
+              cnt++;
+            }
+          }
+          return cnt > 0 ? Number((sum / cnt).toFixed(2)) : null;
+        })
+      : [];
+
+    const formatValLabel = (val) => {
+      if (!Number.isFinite(val)) return '';
+      if (metric === 'orders') return `${Math.round(val).toLocaleString()} ord`;
+      return formatPhpCompact(val);
+    };
+
+    const gradientFill = (ctx) => {
+      const chart = ctx.chart;
+      const area = chart.chartArea;
+      if (!area) return withAlpha(metricMeta.color, 0.14);
+      const grad = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+      grad.addColorStop(0, withAlpha(metricMeta.color, t.isDark ? 0.30 : 0.24));
+      grad.addColorStop(0.75, withAlpha(metricMeta.color, t.isDark ? 0.08 : 0.06));
+      grad.addColorStop(1, withAlpha(metricMeta.color, 0.0));
+      return grad;
+    };
+
+    const trendEnhancerPlugin = {
+      id: 'cfSalesTrendEnhancer',
+      beforeDatasetsDraw(chart) {
+        const { ctx, chartArea, scales } = chart;
+        const xScale = scales.x;
+        if (!chartArea || !xScale || !series.length) return;
+        const n = series.length;
+        const step = n > 1 ? (chartArea.right - chartArea.left) / (n - 1) : (chartArea.right - chartArea.left);
+
+        ctx.save();
+        for (let i = 0; i < n; i++) {
+          const st = series[i].status;
+          if (st !== 'unobserved' && st !== 'future') continue;
+          const xCenter = xScale.getPixelForValue(i);
+          const half = Math.max(2, step * 0.48);
+          const xLeft = Math.max(chartArea.left, xCenter - half);
+          const xRight = Math.min(chartArea.right, xCenter + half);
+          if (xRight <= xLeft) continue;
+          ctx.fillStyle = st === 'unobserved'
+            ? withAlpha(t.muted, t.isDark ? 0.08 : 0.06)
+            : withAlpha(t.line, t.isDark ? 0.12 : 0.16);
+          ctx.fillRect(xLeft, chartArea.top, xRight - xLeft, chartArea.bottom - chartArea.top);
+        }
+        ctx.restore();
+      },
+      afterDatasetsDraw(chart) {
+        const { ctx, chartArea, scales, tooltip } = chart;
+        const yScale = scales.y;
+        const xScale = scales.x;
+        if (!chartArea || !yScale || !xScale) return;
+
+        ctx.save();
+
+        // 1. Observed Period Average dashed reference line
+        if (observedMean !== null && observedMean > 0) {
+          const yAvg = yScale.getPixelForValue(observedMean);
+          if (yAvg >= chartArea.top && yAvg <= chartArea.bottom) {
+            ctx.beginPath();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = withAlpha(t.muted, t.isDark ? 0.65 : 0.55);
+            ctx.lineWidth = 1.25;
+            ctx.moveTo(chartArea.left, yAvg);
+            ctx.lineTo(chartArea.right, yAvg);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const avgText = `Avg ${formatValLabel(observedMean)}`;
+            ctx.font = `700 10.5px ${t.fontSans}`;
+            const tw = ctx.measureText(avgText).width + 12;
+            const bx = chartArea.right - tw - 6;
+            const by = Math.max(chartArea.top + 4, yAvg - 18);
+            ctx.fillStyle = withAlpha(t.surfaceCard, 0.92);
+            ctx.strokeStyle = withAlpha(t.line, 0.95);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(bx, by, tw, 16, 4);
+            else ctx.rect(bx, by, tw, 16);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = t.muted;
+            ctx.textBaseline = 'middle';
+            ctx.fillText(avgText, bx + 6, by + 8.5);
+          }
+        }
+
+        // 2. Peak point inline callout
+        if (hasDistinctPeak) {
+          const meta = chart.getDatasetMeta(0);
+          const peakEl = meta && meta.data ? meta.data[peakIdx] : null;
+          if (peakEl && Number.isFinite(peakEl.x) && Number.isFinite(peakEl.y)) {
+            const pText = `Peak ${formatValLabel(peakVal)}`;
+            ctx.font = `700 10.5px ${t.fontSans}`;
+            const pw = ctx.measureText(pText).width + 12;
+            let px = peakEl.x - pw / 2;
+            px = Math.max(chartArea.left + 4, Math.min(chartArea.right - pw - 4, px));
+            const py = Math.max(chartArea.top + 3, peakEl.y - 24);
+            ctx.fillStyle = t.isDark ? '#140E0A' : '#2C1E16';
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(px, py, pw, 17, 5);
+            else ctx.rect(px, py, pw, 17);
+            ctx.fill();
+            ctx.fillStyle = '#FAF7F2';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(pText, px + 6, py + 9);
+          }
+        }
+
+        // 3. Subtle vertical hover crosshair
+        if (tooltip && typeof tooltip.getActiveElements === 'function') {
+          const activeEls = tooltip.getActiveElements();
+          if (activeEls && activeEls.length > 0) {
+            const ax = activeEls[0].element.x;
+            if (Number.isFinite(ax) && ax >= chartArea.left && ax <= chartArea.right) {
+              ctx.beginPath();
+              ctx.setLineDash([3, 3]);
+              ctx.strokeStyle = withAlpha(metricMeta.color, 0.45);
+              ctx.lineWidth = 1;
+              ctx.moveTo(ax, chartArea.top);
+              ctx.lineTo(ax, chartArea.bottom);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+          }
+        }
+
+        ctx.restore();
+      }
+    };
+
     const dataset = {
       label: metricMeta.label,
       data: values,
       borderColor: metricMeta.color,
-      backgroundColor: withAlpha(metricMeta.color, 0.14),
+      backgroundColor: gradientFill,
       borderWidth: 2.5,
       fill: true,
-      tension: 0.15,
+      cubicInterpolationMode: 'monotone',
+      tension: 0.28,
       spanGaps: false,
-      pointRadius: series.map(p => {
+      pointRadius: series.map((p, idx) => {
         if (p.status === 'future' || p.status === 'unobserved') return 0;
-        return series.length > 35 ? 2 : (p.status === 'partial' ? 5 : 3.5);
+        const val = values[idx];
+        if (hasDistinctPeak && idx === peakIdx) return 6;
+        if (p.status === 'partial') return 5.5;
+        if (val === 0 && activePositiveCount > 0) return series.length > 24 ? 1.25 : 2;
+        return series.length > 35 ? 2.8 : 4;
       }),
-      pointHoverRadius: 6,
+      pointHoverRadius: 6.5,
       pointStyle: series.map(p => p.status === 'partial' ? 'rectRot' : 'circle'),
-      pointBackgroundColor: series.map(p => p.status === 'partial' ? t.amber : metricMeta.color),
-      pointBorderColor: t.surfaceCard,
-      pointBorderWidth: 1.5
+      pointBackgroundColor: series.map((p, idx) => {
+        if (p.status === 'partial') return t.amber;
+        if (values[idx] === 0 && activePositiveCount > 0) return withAlpha(metricMeta.color, 0.45);
+        return metricMeta.color;
+      }),
+      pointBorderColor: series.map((p, idx) => {
+        if (values[idx] === 0 && activePositiveCount > 0 && idx !== peakIdx && p.status !== 'partial') return 'transparent';
+        return t.surfaceCard;
+      }),
+      pointBorderWidth: series.map((p, idx) => (hasDistinctPeak && idx === peakIdx) ? 2.5 : 1.5)
     };
+
+    const datasets = [dataset];
+    if (showMovingAvg && movingAvgValues.some(v => v !== null)) {
+      const maColor = metric === 'revenue' ? t.green : t.caramel;
+      datasets.push({
+        label: '7-Period Moving Avg',
+        data: movingAvgValues,
+        borderColor: withAlpha(maColor, 0.88),
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        borderDash: [6, 4],
+        fill: false,
+        cubicInterpolationMode: 'monotone',
+        tension: 0.3,
+        spanGaps: false,
+        pointRadius: 0,
+        pointHoverRadius: 4
+      });
+    }
 
     return new Chart(canvas.getContext('2d'), {
       type: chartType,
-      data: { labels, datasets: [dataset] },
+      data: { labels, datasets },
+      plugins: [trendEnhancerPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -164,6 +359,10 @@ window.CafeFlow = window.CafeFlow || {};
               label(ctx) {
                 const pt = series[ctx.dataIndex];
                 const raw = ctx.parsed.y;
+                if (ctx.datasetIndex === 1) {
+                  if (raw === null || raw === undefined) return '7-Period Moving Avg: —';
+                  return `7-Period Moving Avg: ${metric === 'orders' ? raw.toFixed(1) + ' orders' : money(raw)}`;
+                }
                 if (raw === null || raw === undefined || !pt || pt.status === 'future' || pt.status === 'unobserved') {
                   return `${metricMeta.label}: No data (${statusReadable(pt ? pt.status : 'unobserved')})`;
                 }
@@ -200,6 +399,7 @@ window.CafeFlow = window.CafeFlow || {};
           },
           y: {
             beginAtZero: true,
+            grace: '14%',
             grid: { color: withAlpha(t.line, 0.7) },
             ticks: {
               color: t.muted,
@@ -350,13 +550,15 @@ window.CafeFlow = window.CafeFlow || {};
         label: 'Cash %',
         data: makeShareSeries('cash_pct'),
         backgroundColor: t.green,
-        borderRadius: 2
+        borderRadius: 3,
+        maxBarThickness: 32
       },
       {
         label: 'GCash %',
         data: makeShareSeries('gcash_pct'),
         backgroundColor: t.violet,
-        borderRadius: 2
+        borderRadius: 3,
+        maxBarThickness: 32
       }
     ];
     if (hasOther) {
@@ -364,13 +566,38 @@ window.CafeFlow = window.CafeFlow || {};
         label: 'Other %',
         data: makeShareSeries('other_pct'),
         backgroundColor: t.amber,
-        borderRadius: 2
+        borderRadius: 3,
+        maxBarThickness: 32
       });
     }
+
+    const mixGapPlugin = {
+      id: 'cfPaymentMixGaps',
+      beforeDatasetsDraw(chart) {
+        const { ctx, chartArea, scales } = chart;
+        const xScale = scales.x;
+        if (!chartArea || !xScale || !series.length) return;
+        const n = series.length;
+        const step = n > 0 ? (chartArea.right - chartArea.left) / n : 0;
+        if (step <= 0) return;
+        ctx.save();
+        for (let i = 0; i < n; i++) {
+          const st = series[i].status;
+          if (st !== 'unobserved' && st !== 'future') continue;
+          const xLeft = chartArea.left + i * step;
+          ctx.fillStyle = st === 'unobserved'
+            ? withAlpha(t.muted, t.isDark ? 0.08 : 0.05)
+            : withAlpha(t.line, t.isDark ? 0.10 : 0.14);
+          ctx.fillRect(xLeft, chartArea.top, step, chartArea.bottom - chartArea.top);
+        }
+        ctx.restore();
+      }
+    };
 
     return new Chart(canvas.getContext('2d'), {
       type: 'bar',
       data: { labels, datasets },
+      plugins: [mixGapPlugin],
       options: {
         responsive: true,
         maintainAspectRatio: false,

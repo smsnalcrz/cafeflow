@@ -52,6 +52,8 @@ window.CafeFlow = window.CafeFlow || {};
   let filterCategory = 'all';  // 'all' | 'drinks' | 'snacks'
 
   let trendMetric = 'revenue'; // 'revenue' | 'orders' | 'aov'
+  let trendInterval = 'auto'; // 'auto' | 'weekly'
+  let trendShowMovingAvg = true;
   let topLocalCat = 'all';     // 'all' | 'drinks' | 'snacks'
   let topLocalLimit = 5;       // 5 | 10
 
@@ -540,14 +542,84 @@ window.CafeFlow = window.CafeFlow || {};
   /* ------------------------------------------------------------------ *
    *  Section 2: Unified Sales Trend Chart (Chart A — Revenue / Orders / AOV)
    * ------------------------------------------------------------------ */
+  function rollupSeriesWeekly(dailySeries) {
+    if (!Array.isArray(dailySeries) || !dailySeries.length) return [];
+    const weeks = [];
+    for (let i = 0; i < dailySeries.length; i += 7) {
+      const chunk = dailySeries.slice(i, i + 7);
+      const first = chunk[0];
+      const last = chunk[chunk.length - 1];
+      const hasAnyObserved = chunk.some(p => p.status === 'observed' || p.status === 'partial');
+      const hasPartial = chunk.some(p => p.status === 'partial');
+      const allFuture = chunk.every(p => p.status === 'future');
+
+      let status = 'unobserved';
+      if (allFuture) status = 'future';
+      else if (hasPartial) status = 'partial';
+      else if (hasAnyObserved) status = 'observed';
+
+      if (status === 'future' || status === 'unobserved') {
+        weeks.push({
+          key: `${first.key}..${last.key}`,
+          label: first.label === last.label ? first.label : `${first.label}–${last.label}`,
+          revenue: null,
+          orders: null,
+          units: null,
+          aov: null,
+          cash: null,
+          gcash: null,
+          other_payment: null,
+          cash_pct: null,
+          gcash_pct: null,
+          other_pct: null,
+          status
+        });
+        continue;
+      }
+
+      let rev = 0; let ord = 0; let units = 0; let cash = 0; let gcash = 0; let other = 0;
+      chunk.forEach(p => {
+        if (p.status === 'future' || p.status === 'unobserved') return;
+        rev += Number(p.revenue || 0);
+        ord += Number(p.orders || 0);
+        units += Number(p.units || 0);
+        cash += Number(p.cash || 0);
+        gcash += Number(p.gcash || 0);
+        other += Number(p.other_payment || 0);
+      });
+      const payDen = cash + gcash + other;
+      weeks.push({
+        key: `${first.key}..${last.key}`,
+        label: first.label === last.label ? first.label : `${first.label}–${last.label}`,
+        revenue: Number(rev.toFixed(2)),
+        orders: ord,
+        units,
+        aov: ord > 0 ? Number((rev / ord).toFixed(2)) : null,
+        cash: Number(cash.toFixed(2)),
+        gcash: Number(gcash.toFixed(2)),
+        other_payment: Number(other.toFixed(2)),
+        cash_pct: payDen > 0 ? Number(((cash / payDen) * 100).toFixed(2)) : null,
+        gcash_pct: payDen > 0 ? Number(((gcash / payDen) * 100).toFixed(2)) : null,
+        other_pct: payDen > 0 ? Number(((other / payDen) * 100).toFixed(2)) : null,
+        status
+      });
+    }
+    return weeks;
+  }
+
   function renderSalesTrendSection(body, r) {
     const v2 = r.analytics_v2 || {};
-    const series = Array.isArray(v2.series) ? v2.series : [];
-    const granularity = (v2.period && v2.period.granularity) || 'daily';
+    const rawSeries = Array.isArray(v2.series) ? v2.series : [];
+    const baseGranularity = (v2.period && v2.period.granularity) || 'daily';
+    const supportsWeekly = baseGranularity === 'daily' && rawSeries.length >= 14;
+    if (!supportsWeekly && trendInterval === 'weekly') {
+      trendInterval = 'auto';
+    }
 
     const card = h('section', { class: 'unified-chart-card' });
-    const granLabel = granularity === 'hourly' ? 'Hourly Line Trend' : (granularity === 'monthly' ? 'Monthly Line Trend' : 'Daily Line Trend');
-    const toggleGroup = h('div', { class: 'metric-toggle-group', role: 'group', 'aria-label': 'Sales trend metric' },
+    const granBadgeEl = h('span', { class: 'scope-chip' });
+
+    const toggleGroup = h('div', { class: 'metric-toggle-group', role: 'group', 'aria-label': 'Sales trend controls' },
       ['revenue', 'orders', 'aov'].map(mKey => {
         const label = mKey === 'revenue' ? 'Revenue ₱' : (mKey === 'orders' ? 'Orders' : 'AOV ₱');
         return h('button', {
@@ -559,24 +631,64 @@ window.CafeFlow = window.CafeFlow || {};
       })
     );
 
+    const intervalToggle = supportsWeekly
+      ? ['auto', 'weekly'].map(intKey => h('button', {
+          type: 'button',
+          class: 'filter-pill' + (trendInterval === intKey ? ' active' : ''),
+          dataset: { interval: intKey },
+          text: intKey === 'auto' ? 'Daily' : 'Weekly'
+        }))
+      : [];
+
+    const maButton = rawSeries.length >= 7
+      ? h('button', {
+          type: 'button',
+          class: 'filter-pill' + (trendShowMovingAvg ? ' active' : ''),
+          dataset: { maToggle: '1' },
+          title: 'Toggle 7-period moving average overlay line',
+          text: '7-Pt Avg'
+        })
+      : null;
+
+    const controlsRight = h('div', { class: 'unified-trend-controls' },
+      toggleGroup,
+      intervalToggle.length ? h('div', { class: 'metric-toggle-group', role: 'group', 'aria-label': 'Trend interval' }, ...intervalToggle) : null,
+      maButton
+    );
+
     const head = h('div', { class: 'unified-card-head' },
       h('div', { class: 'unified-card-title-wrap' },
         h('h3', { text: 'Sales Trend' }),
-        h('span', { class: 'scope-chip', text: `${granLabel} · Single Metric Axis` })
+        granBadgeEl
       ),
-      toggleGroup
+      controlsRight
     );
 
     const descEl = h('p', { class: 'chart-accessible-note' });
+    const legendStrip = h('div', { class: 'unified-chart-legend' });
     const canvasWrap = h('div', { class: 'unified-chart-canvas-wrap' });
-    card.append(head, descEl, canvasWrap);
+    card.append(head, descEl, legendStrip, canvasWrap);
     body.append(card);
 
     function drawTrend() {
       if (_chartReg) _chartReg.destroy('salesTrend');
       canvasWrap.textContent = '';
+      legendStrip.textContent = '';
 
-      const hasValid = series.some(p => p.status !== 'future' && p.status !== 'unobserved' && p[trendMetric] !== null && p[trendMetric] !== undefined);
+      const useWeekly = supportsWeekly && trendInterval === 'weekly';
+      const activeSeries = useWeekly ? rollupSeriesWeekly(rawSeries) : rawSeries;
+      const granLabel = useWeekly
+        ? 'Weekly Line Trend'
+        : (baseGranularity === 'hourly' ? 'Hourly Line Trend' : (baseGranularity === 'monthly' ? 'Monthly Line Trend' : 'Daily Line Trend'));
+
+      granBadgeEl.textContent = `${granLabel} · Single Metric Axis`;
+      const showMa = Boolean(trendShowMovingAvg && activeSeries.length >= 7);
+      if (maButton) {
+        maButton.hidden = activeSeries.length < 7;
+        maButton.classList.toggle('active', showMa);
+      }
+
+      const hasValid = activeSeries.some(p => p.status !== 'future' && p.status !== 'unobserved' && p[trendMetric] !== null && p[trendMetric] !== undefined);
       if (!hasValid) {
         descEl.textContent = 'No completed sales observations recorded in the selected window and filter scope.';
         canvasWrap.append(emptyState({ icon: '', title: 'No Trend Data', desc: 'Try clearing active payment/category filters or selecting another date range.', compact: true }));
@@ -584,16 +696,27 @@ window.CafeFlow = window.CafeFlow || {};
       }
 
       const metricTitle = trendMetric === 'revenue' ? 'Revenue (PHP)' : (trendMetric === 'orders' ? 'Completed Orders' : 'Average Order Value (PHP)');
-      descEl.textContent = `${granLabel} displaying ${metricTitle}. Gaps represent unobserved or future periods (never filled with synthetic zeros).`;
+      descEl.textContent = `${granLabel} displaying ${metricTitle}. Shaded gaps mark unobserved or future periods (never filled with synthetic zeros).`;
+
+      const hasUnobserved = activeSeries.some(p => p.status === 'unobserved' || p.status === 'future');
+      const hasPartial = activeSeries.some(p => p.status === 'partial');
+      legendStrip.append(
+        h('span', { class: 'legend-pill' }, h('span', { class: `legend-line-swatch metric-${trendMetric}` }), h('span', { text: metricTitle })),
+        showMa ? h('span', { class: 'legend-pill' }, h('span', { class: 'legend-dash-swatch ma' }), h('span', { text: '7-Pt Moving Avg' })) : null,
+        h('span', { class: 'legend-pill' }, h('span', { class: 'legend-dash-swatch avg' }), h('span', { text: 'Observed Mean' })),
+        hasPartial ? h('span', { class: 'legend-pill' }, h('span', { class: 'legend-diamond-swatch' }), h('span', { text: 'In-Progress Period' })) : null,
+        hasUnobserved ? h('span', { class: 'legend-pill' }, h('span', { class: 'legend-band-swatch' }), h('span', { text: 'No Store Sales (Gap)' })) : null
+      );
 
       const canvas = h('canvas', { 'aria-label': `Sales trend chart showing ${metricTitle}` });
       canvasWrap.append(canvas);
       requestAnimationFrame(() => {
         if (!document.body.contains(canvas)) return;
         const chart = analytics && analytics.renderSalesTrendChart(canvas, {
-          series,
+          series: activeSeries,
           metric: trendMetric,
-          granularity,
+          granularity: useWeekly ? 'daily' : baseGranularity,
+          showMovingAvg: showMa,
           theme: analytics.getThemeTokens($('#reportModal'))
         });
         if (_chartReg && chart) _chartReg.set('salesTrend', chart);
@@ -607,6 +730,21 @@ window.CafeFlow = window.CafeFlow || {};
         drawTrend();
       });
     });
+
+    intervalToggle.forEach(btn => {
+      btn.addEventListener('click', () => {
+        trendInterval = btn.dataset.interval;
+        intervalToggle.forEach(b => b.classList.toggle('active', b.dataset.interval === trendInterval));
+        drawTrend();
+      });
+    });
+
+    if (maButton) {
+      maButton.addEventListener('click', () => {
+        trendShowMovingAvg = !trendShowMovingAvg;
+        drawTrend();
+      });
+    }
 
     drawTrend();
   }
