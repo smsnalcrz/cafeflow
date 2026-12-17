@@ -528,46 +528,129 @@ window.CafeFlow = window.CafeFlow || {};
     });
   }
 
+  function renderPaymentDonutChart(canvas, opts) {
+    if (!canvas || typeof Chart === 'undefined') return null;
+    const pay = opts.payments || {};
+    const t = opts.theme || getThemeTokens(canvas.closest('#reportModal'));
+
+    const cash = Number(pay.cash || 0);
+    const gcash = Number(pay.gcash || 0);
+    const other = Number(pay.other || 0);
+    const total = cash + gcash + other;
+    if (total <= 0) return null;
+
+    const slices = [
+      { label: 'Cash', val: cash, color: t.green },
+      { label: 'GCash', val: gcash, color: t.violet }
+    ];
+    if (other > 0) {
+      slices.push({ label: 'Other', val: other, color: t.amber });
+    }
+
+    const centerTextPlugin = {
+      id: 'cfPaymentDonutCenter',
+      afterDatasetsDraw(chart) {
+        const meta = chart.getDatasetMeta(0);
+        if (!meta || !meta.data || !meta.data.length) return;
+        const arc = meta.data[0];
+        const cx = arc.x;
+        const cy = arc.y;
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        const { ctx } = chart;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 17px ${t.fontSans}`;
+        ctx.fillStyle = t.ink;
+        ctx.fillText(formatPhpCompact(total), cx, cy - 8);
+        ctx.font = `600 10.5px ${t.fontSans}`;
+        ctx.fillStyle = t.muted;
+        ctx.fillText('TOTAL TENDER', cx, cy + 12);
+        ctx.restore();
+      }
+    };
+
+    return new Chart(canvas.getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: slices.map(s => s.label),
+        datasets: [{
+          data: slices.map(s => s.val),
+          backgroundColor: slices.map(s => s.color),
+          borderColor: t.surfaceCard,
+          borderWidth: 2.5,
+          hoverOffset: 5
+        }]
+      },
+      plugins: [centerTextPlugin],
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '66%',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: t.isDark ? '#140E0A' : '#2C1E16',
+            titleColor: '#FAF7F2',
+            bodyColor: '#FAF7F2',
+            padding: 10,
+            cornerRadius: 8,
+            callbacks: {
+              label(ctx) {
+                const v = Number(ctx.parsed || 0);
+                const pct = total > 0 ? ((v / total) * 100).toFixed(1) : '0.0';
+                return `${ctx.label}: ${money(v)} (${pct}%)`;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
   function renderPaymentMixChart(canvas, opts) {
     if (!canvas || typeof Chart === 'undefined') return null;
     const series = Array.isArray(opts.series) ? opts.series : [];
     const activeFilter = opts.paymentFilter || 'all';
     if (activeFilter !== 'all') return null;
 
+    const mode = opts.mode === 'volume' ? 'volume' : 'share';
+    const isVol = mode === 'volume';
     const t = opts.theme || getThemeTokens(canvas.closest('#reportModal'));
     const hasOther = series.some(p => Number(p.other_payment || 0) > 0);
     const labels = series.map(p => p.label || p.key);
 
-    const makeShareSeries = (pctField) => series.map(p => {
+    const makeSeries = (pctField, amtField) => series.map(p => {
       if (p.status === 'future' || p.status === 'unobserved') return null;
       const tot = Number(p.cash || 0) + Number(p.gcash || 0) + Number(p.other_payment || 0);
       if (tot <= 0) return null;
-      return p[pctField] !== null && p[pctField] !== undefined ? Number(p[pctField]) : null;
+      const field = isVol ? amtField : pctField;
+      return p[field] !== null && p[field] !== undefined ? Number(p[field]) : null;
     });
 
     const datasets = [
       {
-        label: 'Cash %',
-        data: makeShareSeries('cash_pct'),
+        label: isVol ? 'Cash (₱)' : 'Cash %',
+        data: makeSeries('cash_pct', 'cash'),
         backgroundColor: t.green,
         borderRadius: 3,
-        maxBarThickness: 32
+        maxBarThickness: 28
       },
       {
-        label: 'GCash %',
-        data: makeShareSeries('gcash_pct'),
+        label: isVol ? 'GCash (₱)' : 'GCash %',
+        data: makeSeries('gcash_pct', 'gcash'),
         backgroundColor: t.violet,
         borderRadius: 3,
-        maxBarThickness: 32
+        maxBarThickness: 28
       }
     ];
     if (hasOther) {
       datasets.push({
-        label: 'Other %',
-        data: makeShareSeries('other_pct'),
+        label: isVol ? 'Other (₱)' : 'Other %',
+        data: makeSeries('other_pct', 'other_payment'),
         backgroundColor: t.amber,
         borderRadius: 3,
-        maxBarThickness: 32
+        maxBarThickness: 28
       });
     }
 
@@ -620,10 +703,12 @@ window.CafeFlow = window.CafeFlow || {};
             callbacks: {
               label(ctx) {
                 const pt = series[ctx.dataIndex];
-                const pct = ctx.parsed.y;
-                if (!pt || pct === null || pct === undefined) return `${ctx.dataset.label}: No payments`;
-                const amt = ctx.datasetIndex === 0 ? pt.cash : (ctx.datasetIndex === 1 ? pt.gcash : pt.other_payment);
-                return `${ctx.dataset.label.replace(' %', '')}: ${pct.toFixed(1)}% (${money(amt || 0)})`;
+                const raw = ctx.parsed.y;
+                if (!pt || raw === null || raw === undefined) return `${ctx.dataset.label}: No payments`;
+                const name = ctx.dataset.label.replace(/ \(₱\)| %/g, '');
+                const amt = ctx.datasetIndex === 0 ? (pt.cash || 0) : (ctx.datasetIndex === 1 ? (pt.gcash || 0) : (pt.other_payment || 0));
+                const pct = ctx.datasetIndex === 0 ? (pt.cash_pct ?? 0) : (ctx.datasetIndex === 1 ? (pt.gcash_pct ?? 0) : (pt.other_pct ?? 0));
+                return `${name}: ${money(amt)} (${Number(pct).toFixed(1)}%)`;
               }
             }
           }
@@ -636,19 +721,20 @@ window.CafeFlow = window.CafeFlow || {};
               color: t.muted,
               autoSkip: true,
               maxRotation: 0,
-              maxTicksLimit: 12,
+              maxTicksLimit: 10,
               font: { family: t.fontSans, size: 11, weight: '600' }
             }
           },
           y: {
             stacked: true,
             min: 0,
-            max: 100,
+            max: isVol ? undefined : 100,
+            grace: isVol ? '10%' : undefined,
             grid: { color: withAlpha(t.line, 0.7) },
             ticks: {
               color: t.muted,
               font: { family: t.fontSans, size: 11, weight: '600' },
-              callback: v => `${v}%`
+              callback: v => isVol ? formatPhpCompact(v) : `${v}%`
             }
           }
         }
@@ -1008,6 +1094,7 @@ window.CafeFlow = window.CafeFlow || {};
     statusReadable,
     renderSalesTrendChart,
     renderTopProductsHorizontalChart,
+    renderPaymentDonutChart,
     renderPaymentMixChart,
     renderForecastTrendChart,
     renderForecastResidualChart,

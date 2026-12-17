@@ -54,6 +54,7 @@ window.CafeFlow = window.CafeFlow || {};
   let trendMetric = 'revenue'; // 'revenue' | 'orders' | 'aov'
   let trendInterval = 'auto'; // 'auto' | 'weekly'
   let trendShowMovingAvg = true;
+  let paymentMixMode = 'share'; // 'share' | 'volume'
   let topLocalCat = 'all';     // 'all' | 'drinks' | 'snacks'
   let topLocalLimit = 5;       // 5 | 10
 
@@ -913,7 +914,7 @@ window.CafeFlow = window.CafeFlow || {};
   }
 
   /* ------------------------------------------------------------------ *
-   *  Section 4: Payment Mix Over Time (Chart C — 100% Stacked Bar)
+   *  Section 4: Payment Mix Split (Aggregate Donut + Stacked Over Time)
    * ------------------------------------------------------------------ */
   function renderPaymentMixSection(body, r) {
     const v2 = r.analytics_v2 || {};
@@ -921,11 +922,28 @@ window.CafeFlow = window.CafeFlow || {};
     const pay = v2.payments || {};
 
     const card = h('section', { class: 'unified-chart-card payment-mix-card' });
+    const scopeChip = h('span', {
+      class: 'scope-chip',
+      text: filterPayment === 'all'
+        ? (paymentMixMode === 'volume' ? 'Overall Split + Stacked ₱ Volume' : 'Overall Split + 100% Share Over Time')
+        : `Single Channel Filter (${filterPayment.toUpperCase()})`
+    });
+
+    const modeButtons = filterPayment === 'all'
+      ? ['share', 'volume'].map(mKey => h('button', {
+          type: 'button',
+          class: 'filter-pill' + (paymentMixMode === mKey ? ' active' : ''),
+          dataset: { mixMode: mKey },
+          text: mKey === 'share' ? 'Share %' : 'Volume ₱'
+        }))
+      : [];
+
     const head = h('div', { class: 'unified-card-head' },
       h('div', { class: 'unified-card-title-wrap' },
-        h('h3', { text: 'Payment Mix Over Time' }),
-        h('span', { class: 'scope-chip', text: filterPayment === 'all' ? '100% Stacked Tender Share (% & ₱)' : `Single Channel Filter (${filterPayment.toUpperCase()})` })
-      )
+        h('h3', { text: 'Payment Mix' }),
+        scopeChip
+      ),
+      modeButtons.length ? h('div', { class: 'metric-toggle-group', role: 'group', 'aria-label': 'Payment mix over-time mode' }, ...modeButtons) : null
     );
     card.append(head);
 
@@ -934,35 +952,106 @@ window.CafeFlow = window.CafeFlow || {};
       const chAmt = filterPayment === 'cash' ? (pay.cash || 0) : (pay.gcash || 0);
       card.append(h('div', { class: 'pay-single-banner' },
         h('strong', { text: `Showing ${chName} orders only` }),
-        h('p', { text: `100% stacked mix chart is collapsed while filtered to a single payment method. Scoped ${chName} total: ${money(chAmt)} across ${Number((v2.kpis && v2.kpis.orders) || 0).toLocaleString()} orders.` })
+        h('p', { text: `Channel comparison charts are collapsed while filtered to a single payment method. Scoped ${chName} total: ${money(chAmt)} across ${Number((v2.kpis && v2.kpis.orders) || 0).toLocaleString()} orders.` })
       ));
       body.append(card);
       return;
     }
 
-    const hasPayBuckets = series.some(p => p.status !== 'future' && p.status !== 'unobserved' && (Number(p.cash || 0) + Number(p.gcash || 0) + Number(p.other_payment || 0)) > 0);
+    const cashAmt = Number(pay.cash || 0);
+    const gcashAmt = Number(pay.gcash || 0);
+    const otherAmt = Number(pay.other || 0);
+    const paySum = cashAmt + gcashAmt + otherAmt;
+    const hasPayBuckets = paySum > 0 && series.some(p => p.status !== 'future' && p.status !== 'unobserved' && (Number(p.cash || 0) + Number(p.gcash || 0) + Number(p.other_payment || 0)) > 0);
     if (!hasPayBuckets) {
       card.append(emptyState({ icon: '', title: 'No Payment Share Data', desc: 'No completed tender amounts recorded in the selected scope.', compact: true }));
       body.append(card);
       return;
     }
 
-    const canvasWrap = h('div', { class: 'unified-chart-canvas-wrap compact' });
-    const canvas = h('canvas', { 'aria-label': '100% stacked payment mix bar chart' });
-    canvasWrap.append(canvas);
-    card.append(canvasWrap);
+    const cashPct = Math.round((cashAmt / paySum) * 100);
+    const gcashPct = otherAmt > 0 ? Math.round((gcashAmt / paySum) * 100) : (100 - cashPct);
+    const otherPct = otherAmt > 0 ? Math.max(0, 100 - cashPct - gcashPct) : 0;
+
+    const donutCanvas = h('canvas', { 'aria-label': 'Overall Cash vs GCash tender split donut chart' });
+    const donutPanel = h('div', { class: 'pay-donut-panel' },
+      h('div', { class: 'pay-subpanel-head' },
+        h('span', { class: 'pay-subpanel-title', text: 'Overall Tender Split' }),
+        h('span', { class: 'pay-subpanel-meta', text: `${Number((v2.kpis && v2.kpis.orders) || 0).toLocaleString()} orders` })
+      ),
+      h('div', { class: 'pay-donut-canvas-wrap' }, donutCanvas),
+      h('div', { class: 'pay-donut-legend-list' },
+        h('div', { class: 'pay-donut-stat-row' },
+          h('span', { class: 'legend-item' }, h('span', { class: 'legend-dot cash' }), h('span', { text: 'Cash' })),
+          h('strong', { text: `${money(cashAmt)} (${cashPct}%)` })
+        ),
+        h('div', { class: 'pay-donut-stat-row' },
+          h('span', { class: 'legend-item' }, h('span', { class: 'legend-dot gcash' }), h('span', { text: 'GCash' })),
+          h('strong', { text: `${money(gcashAmt)} (${gcashPct}%)` })
+        ),
+        otherAmt > 0 ? h('div', { class: 'pay-donut-stat-row' },
+          h('span', { class: 'legend-item' }, h('span', { class: 'legend-dot other' }), h('span', { text: 'Other' })),
+          h('strong', { text: `${money(otherAmt)} (${otherPct}%)` })
+        ) : null
+      )
+    );
+
+    const barCanvasWrap = h('div', { class: 'unified-chart-canvas-wrap compact' });
+    const barPanelTitle = h('span', { class: 'pay-subpanel-title' });
+    const barPanel = h('div', { class: 'pay-bar-panel' },
+      h('div', { class: 'pay-subpanel-head' },
+        barPanelTitle,
+        h('span', { class: 'pay-subpanel-meta', text: 'Shaded = unobserved gap' })
+      ),
+      barCanvasWrap
+    );
+
+    const splitGrid = h('div', { class: 'pay-mix-split-grid' }, donutPanel, barPanel);
+    card.append(splitGrid);
     body.append(card);
 
+    function drawBarMix() {
+      if (_chartReg) _chartReg.destroy('paymentMix');
+      barCanvasWrap.textContent = '';
+      scopeChip.textContent = paymentMixMode === 'volume'
+        ? 'Overall Split + Stacked ₱ Volume'
+        : 'Overall Split + 100% Share Over Time';
+      barPanelTitle.textContent = paymentMixMode === 'volume'
+        ? 'Tender Revenue Over Time (₱)'
+        : 'Tender Share Over Time (%)';
+
+      const canvas = h('canvas', { 'aria-label': `Payment mix ${paymentMixMode} stacked bar chart` });
+      barCanvasWrap.append(canvas);
+      requestAnimationFrame(() => {
+        if (!document.body.contains(canvas)) return;
+        const chart = analytics && analytics.renderPaymentMixChart(canvas, {
+          series,
+          payments: pay,
+          paymentFilter: filterPayment,
+          mode: paymentMixMode,
+          theme: analytics.getThemeTokens($('#reportModal'))
+        });
+        if (_chartReg && chart) _chartReg.set('paymentMix', chart);
+      });
+    }
+
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        paymentMixMode = btn.dataset.mixMode || 'share';
+        modeButtons.forEach(b => b.classList.toggle('active', b.dataset.mixMode === paymentMixMode));
+        drawBarMix();
+      });
+    });
+
     requestAnimationFrame(() => {
-      if (!document.body.contains(canvas)) return;
-      const chart = analytics && analytics.renderPaymentMixChart(canvas, {
-        series,
+      if (!document.body.contains(donutCanvas)) return;
+      const donutChart = analytics && analytics.renderPaymentDonutChart(donutCanvas, {
         payments: pay,
-        paymentFilter: filterPayment,
         theme: analytics.getThemeTokens($('#reportModal'))
       });
-      if (_chartReg && chart) _chartReg.set('paymentMix', chart);
+      if (_chartReg && donutChart) _chartReg.set('paymentDonut', donutChart);
     });
+    drawBarMix();
   }
 
   /* ------------------------------------------------------------------ *
