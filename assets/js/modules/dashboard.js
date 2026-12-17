@@ -8,15 +8,28 @@
 window.CafeFlow = window.CafeFlow || {};
 
 (() => {
-  const { $, money, toIsoDate, formatHour } = window.CafeFlow.utils;
+  const { $, money, toIsoDate } = window.CafeFlow.utils;
   const api = window.CafeFlow.api;
 
   let _mgrLineChart = null;
   let _mgrBarChart = null;
 
+  function manilaTodayIso() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Manila',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date());
+    } catch (_) {
+      return toIsoDate(new Date());
+    }
+  }
+
   async function loadManagerDashboard() {
     try {
-      const todayIso = toIsoDate(new Date());
+      const todayIso = manilaTodayIso();
       // Fetch accounts, inventory, and today's sales+waste summary in parallel
       const [accData, invData, repData] = await Promise.all([
         api('accounts_api.php'),
@@ -60,26 +73,30 @@ window.CafeFlow = window.CafeFlow || {};
       if (periodLabel) periodLabel.textContent = repData.label || todayIso;
 
       const reports = window.CafeFlow.reports || {};
+      const analytics = window.CafeFlow.analytics || null;
+      const themeTokens = analytics && analytics.getThemeTokens
+        ? analytics.getThemeTokens(document.documentElement)
+        : null;
 
       // Dashboard Line Chart: Hourly Sales Trend
       const lineCanvasEl = $('#mgrLineChart');
       const lineEmptyEl  = $('#mgrLineChartEmpty');
-      if (lineCanvasEl && reports.destroyChart && reports.buildHourlyDataset && reports.renderLineChart) {
-        _mgrLineChart = reports.destroyChart(_mgrLineChart);
+      if (lineCanvasEl) {
+        if (reports.destroyChart) _mgrLineChart = reports.destroyChart(_mgrLineChart);
+        else if (_mgrLineChart && typeof _mgrLineChart.destroy === 'function') { try { _mgrLineChart.destroy(); } catch (_) {} _mgrLineChart = null; }
+
+        const v2Series = (repData.analytics_v2 && Array.isArray(repData.analytics_v2.series)) ? repData.analytics_v2.series : [];
         const byHour = repData.by_hour || [];
-        if (byHour.length > 0) {
+        if (byHour.length > 0 && analytics && analytics.renderSalesTrendChart && v2Series.length > 0) {
           lineCanvasEl.hidden = false;
           if (lineEmptyEl) lineEmptyEl.hidden = true;
-          const ds = reports.buildHourlyDataset(byHour);
-          const activeHours = byHour.map(function(x) { return x.hour; });
-          const firstActive = Math.min.apply(null, activeHours);
-          const lastActive  = Math.max.apply(null, activeHours);
-          const sliceStart  = Math.min(6, firstActive);
-          const sliceEnd    = Math.max(lastActive + 1, 12);
-          const labels  = Array.from({ length: sliceEnd - sliceStart }, function(_, i) { return formatHour(i + sliceStart); });
-          const totals  = ds.totals.slice(sliceStart, sliceEnd);
-          const orders  = ds.orders.slice(sliceStart, sliceEnd);
-          _mgrLineChart = reports.renderLineChart(lineCanvasEl, { labels: labels, totals: totals, orders: orders });
+          _mgrLineChart = analytics.renderSalesTrendChart(lineCanvasEl, {
+            series: v2Series,
+            metric: 'revenue',
+            granularity: 'hourly',
+            showMovingAvg: false,
+            theme: themeTokens
+          });
         } else {
           lineCanvasEl.hidden = true;
           if (lineEmptyEl) lineEmptyEl.hidden = false;
@@ -89,17 +106,37 @@ window.CafeFlow = window.CafeFlow || {};
       // Dashboard Bar Chart: Top Sellers
       const barCanvasEl = $('#mgrBarChart');
       const barEmptyEl  = $('#mgrBarChartEmpty');
-      if (barCanvasEl && reports.destroyChart && reports.renderBarChart) {
-        _mgrBarChart = reports.destroyChart(_mgrBarChart);
-        const topItems = repData.top_items || [];
-        if (topItems.length > 0) {
+      if (barCanvasEl) {
+        if (reports.destroyChart) _mgrBarChart = reports.destroyChart(_mgrBarChart);
+        else if (_mgrBarChart && typeof _mgrBarChart.destroy === 'function') { try { _mgrBarChart.destroy(); } catch (_) {} _mgrBarChart = null; }
+
+        const v2Products = (repData.analytics_v2 && Array.isArray(repData.analytics_v2.products))
+          ? repData.analytics_v2.products
+          : (repData.top_items || []).map(function(t) {
+              return {
+                name: t.name,
+                units: t.qty,
+                revenue: t.allocated_revenue !== undefined ? t.allocated_revenue : (t.revenue || 0),
+                gross_revenue: t.revenue || 0,
+                distinct_orders: t.distinct_orders || 0
+              };
+            });
+        const totalUnits = v2Products.reduce(function(acc, p) { return acc + Number(p.units || 0); }, 0);
+        const topList = v2Products.slice(0, 8).map(function(p) {
+          return Object.assign({}, p, {
+            share_units_pct: totalUnits > 0 ? (Number(p.units || 0) / totalUnits) * 100 : 0
+          });
+        });
+
+        if (topList.length > 0 && analytics && analytics.renderTopProductsHorizontalChart) {
           barCanvasEl.hidden = false;
           if (barEmptyEl) barEmptyEl.hidden = true;
           const barWrap = barCanvasEl.closest('.mgr-chart-wrap');
-          if (barWrap) barWrap.style.height = Math.max(180, topItems.length * 36) + 'px';
-          _mgrBarChart = reports.renderBarChart(barCanvasEl, {
-            labels: topItems.map(function(t) { return t.name; }),
-            qtys:   topItems.map(function(t) { return t.qty; })
+          if (barWrap) barWrap.style.height = Math.max(200, topList.length * 38 + 42) + 'px';
+          _mgrBarChart = analytics.renderTopProductsHorizontalChart(barCanvasEl, {
+            products: topList,
+            limit: topList.length,
+            theme: themeTokens
           });
         } else {
           barCanvasEl.hidden = true;
