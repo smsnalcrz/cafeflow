@@ -42,6 +42,8 @@ window.CafeFlow = window.CafeFlow || {};
     return {
       iso,
       year: dt.getFullYear(),
+      thisMonthYm: `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`,
+      current7StartIso: toIsoDate(addDays(dt, -3)),
       tomorrowIso: tom,
       nextMonthYm: `${nm.year}-${pad2(nm.month + 1)}`
     };
@@ -236,7 +238,7 @@ window.CafeFlow = window.CafeFlow || {};
         ),
         h('p', {
           class: 'pred-alert-desc',
-          text: `${basisReadable} · Calibrated on ${cov.training_days || evalM.training_days || 0} operating days through cutoff ${cutoffDate}${cutoffDate !== todayManila ? ` (Today Manila: ${todayManila})` : ''}.`
+          text: `${basisReadable} · Live auto-cutoff tracks Asia/Manila date (${cutoffDate}) · Calibrated on ${cov.training_days || evalM.training_days || 0} operating days${cutoffDate !== todayManila ? ` (Today Manila: ${todayManila})` : ''}.`
         })
       )
     ));
@@ -842,10 +844,10 @@ window.CafeFlow = window.CafeFlow || {};
       ? money(evalData.grand_daily_mean)
       : 'Unavailable';
     const paydayLift = evalData.payday_lift_pct !== undefined && evalData.payday_lift_pct !== null
-      ? `+${Number(evalData.payday_lift_pct).toFixed(1)}%`
+      ? formatSignedPct(Number(evalData.payday_lift_pct).toFixed(1))
       : 'N/A';
     const weekendSurge = evalData.weekend_surge_pct !== undefined && evalData.weekend_surge_pct !== null
-      ? `+${Number(evalData.weekend_surge_pct).toFixed(1)}%`
+      ? formatSignedPct(Number(evalData.weekend_surge_pct).toFixed(1))
       : 'N/A';
     const trainDays = Number(cov.training_days || evalData.training_days || 0);
     const cutoffStr = cov.observation_cutoff || evalData.observation_cutoff || 'latest';
@@ -968,12 +970,20 @@ window.CafeFlow = window.CafeFlow || {};
       loadPredictiveView();
     });
 
+    const jumpToday = $('#predJumpTodayBtn');
+    if (jumpToday) jumpToday.addEventListener('click', () => { _targetDate = manilaParts().iso; loadPredictiveView(); });
     const jumpTom = $('#predJumpTomorrowBtn');
     if (jumpTom) jumpTom.addEventListener('click', () => { _targetDate = manilaParts().tomorrowIso; loadPredictiveView(); });
+    const jumpCur7 = $('#predJumpCurrent7Btn');
+    if (jumpCur7) jumpCur7.addEventListener('click', () => { _startDate7 = manilaParts().current7StartIso; loadPredictiveView(); });
     const jumpN7 = $('#predJumpNext7Btn');
     if (jumpN7) jumpN7.addEventListener('click', () => { _startDate7 = manilaParts().tomorrowIso; loadPredictiveView(); });
+    const jumpThisM = $('#predJumpThisMonthBtn');
+    if (jumpThisM) jumpThisM.addEventListener('click', () => { _targetMonth = manilaParts().thisMonthYm; loadPredictiveView(); });
     const jumpNM = $('#predJumpNextMonthBtn');
     if (jumpNM) jumpNM.addEventListener('click', () => { _targetMonth = manilaParts().nextMonthYm; loadPredictiveView(); });
+    const jumpThisY = $('#predJumpThisYearBtn');
+    if (jumpThisY) jumpThisY.addEventListener('click', () => { _targetYear = manilaParts().year; loadPredictiveView(); });
     const jumpNY = $('#predJumpNextYearBtn');
     if (jumpNY) jumpNY.addEventListener('click', () => { _targetYear = manilaParts().year + 1; loadPredictiveView(); });
 

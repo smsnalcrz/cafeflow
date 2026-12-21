@@ -32,6 +32,7 @@
           <label for="predDatePicker" class="picker-label">Target Date:</label>
           <input type="date" id="predDatePicker" class="date-input" min="2020-01-01" max="2035-12-31">
           <span class="pill-range" id="predDailyBadge">Next Day Forecast</span>
+          <button type="button" class="btn ghost small" id="predJumpTodayBtn">Today</button>
           <button type="button" class="btn ghost small" id="predJumpTomorrowBtn">Tomorrow</button>
         </div>
 
@@ -39,6 +40,7 @@
           <label for="pred7DayPicker" class="picker-label">Start Date:</label>
           <input type="date" id="pred7DayPicker" class="date-input" min="2020-01-01" max="2035-12-31">
           <span class="pill-range" id="pred7DayBadge">7-Day Horizon</span>
+          <button type="button" class="btn ghost small" id="predJumpCurrent7Btn">Current 7 Days</button>
           <button type="button" class="btn ghost small" id="predJumpNext7Btn">Upcoming 7 Days</button>
         </div>
 
@@ -46,6 +48,7 @@
           <label for="predMonthPicker" class="picker-label">Target Month:</label>
           <input type="month" id="predMonthPicker" class="date-input" min="2020-01" max="2035-12">
           <span class="pill-range" id="predMonthBadge">Monthly Cycle</span>
+          <button type="button" class="btn ghost small" id="predJumpThisMonthBtn">This Month</button>
           <button type="button" class="btn ghost small" id="predJumpNextMonthBtn">Next Month</button>
         </div>
 
@@ -53,6 +56,7 @@
           <label for="predYearPicker" class="picker-label">Target Year:</label>
           <select id="predYearPicker" class="year-select"></select>
           <span class="pill-range" id="predYearBadge">Annual Horizon</span>
+          <button type="button" class="btn ghost small" id="predJumpThisYearBtn">This Year</button>
           <button type="button" class="btn ghost small" id="predJumpNextYearBtn">Next Year</button>
         </div>
 

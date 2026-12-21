@@ -27,7 +27,7 @@
   .chart-panel, .unified-chart-card, .insights-section-wrap, .top-sellers-card, .breakdown-section-wrap, .product-perf-table-wrap, .report-waste-section, .tx-section, .pred-chart-card, .pred-explain-section, .pred-table-card, .pred-peak-section, .waste-chart-card, .waste-table-card { page-break-inside: avoid; box-shadow: none !important; border: 1px solid #ddd !important; background: #fff !important; margin-top: 14px !important; }
   .pay-mix-split-grid, .cf-insights-grid, .pred-kpi-grid, .pred-peak-grid { gap: 10px !important; }
   .cf-insight-card, .pred-kpi-card, .pred-peak-card, .pay-donut-panel, .pay-bar-panel { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; break-inside: avoid; }
-  .tx-table-container, .product-perf-scroll-box, .waste-table-container { max-height: none !important; overflow: visible !important; border: 1px solid #ddd !important; }
+  .tx-table-container, .product-perf-scroll-box, .waste-table-container, .pred-table-scroll { max-height: none !important; overflow: visible !important; border: 1px solid #ddd !important; }
   .tx-dual-grid { grid-template-columns: 1fr 1fr !important; page-break-inside: avoid; gap: 12px !important; }
   .tx-split-card { box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; color: #111 !important; page-break-inside: avoid; }
   .tx-split-card-head { background: #f5f5f5 !important; border-bottom: 1px solid #ccc !important; }

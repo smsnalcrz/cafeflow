@@ -324,8 +324,13 @@ function predictive_v2_build_payload(
         elseif ($st === 'unobserved') $unobservedCount++;
         else $futureCount++;
 
-        if (($pt['forecast_basis'] ?? 'out_of_sample') === 'retrospective_in_sample') {
+        $ptBasis = $pt['forecast_basis'] ?? 'out_of_sample';
+        if ($ptBasis === 'retrospective_in_sample') {
             $inSampleCount++;
+            $cutoffKey = $pt['key'];
+        } elseif ($ptBasis === 'mixed_retrospective_and_out_of_sample') {
+            $inSampleCount++;
+            $outSampleCount++;
             $cutoffKey = $pt['key'];
         } else {
             $outSampleCount++;

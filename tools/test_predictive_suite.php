@@ -260,6 +260,25 @@ $varsAnalytics = file_exists(__DIR__ . '/../assets/js/core/analytics.js') ? (str
 assertTest("Shared analytics.js contains spanGaps: false and afterDraw cutoff divider",
     str_contains($varsAnalytics, 'spanGaps: false') && str_contains($varsAnalytics, 'afterDraw'));
 
+// 12. Moving Cutoff Marker Across Dynamic as_of & Mixed Year Month
+echo PHP_EOL . "12. Testing Dynamic Moving Cutoff Marker..." . PHP_EOL;
+$yearDyn = predictive_generate_report($pdo, 'year', ['year' => 2026, 'as_of' => '2026-12-21']);
+assertTest("Year 2026 with as_of='2026-12-21' places cutoff_marker_key on '2026-12' (mixed month)",
+    ($yearDyn['analytics_v2']['coverage']['cutoff_marker_key'] ?? '') === '2026-12'
+    && ($yearDyn['analytics_v2']['coverage']['forecast_basis'] ?? '') === 'mixed_retrospective_and_out_of_sample');
+
+$monthDec12 = predictive_generate_report($pdo, 'month', ['month' => '2026-12', 'as_of' => '2026-12-12']);
+$monthDec21 = predictive_generate_report($pdo, 'month', ['month' => '2026-12', 'as_of' => '2026-12-21']);
+assertTest("Month 2026-12 cutoff_marker_key moves dynamically from 2026-12-12 to 2026-12-21",
+    ($monthDec12['analytics_v2']['coverage']['cutoff_marker_key'] ?? '') === '2026-12-12'
+    && ($monthDec21['analytics_v2']['coverage']['cutoff_marker_key'] ?? '') === '2026-12-21');
+
+$todayManila = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
+$autoCutoffRep = predictive_generate_report($pdo, 'month', ['month' => substr($todayManila, 0, 7)]);
+assertTest("Default Month report without explicit as_of tracks today Asia/Manila ({$todayManila})",
+    ($autoCutoffRep['analytics_v2']['coverage']['observation_cutoff'] ?? '') === $todayManila
+    && ($autoCutoffRep['analytics_v2']['coverage']['cutoff_marker_key'] ?? '') === $todayManila);
+
 // Summary
 echo PHP_EOL . "======================================================================" . PHP_EOL;
 echo " Predictive Test Results: $passedTests / $totalTests Passed (" . round(($passedTests / $totalTests) * 100, 1) . "%)" . PHP_EOL;
